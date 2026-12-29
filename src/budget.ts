@@ -41,7 +41,9 @@ export class NodeHalt extends Error {
   constructor(
     public reason: string,
     public usage: NodeUsage,
+    /** A sentence for the person reading the run page. */
+    public detail?: string,
   ) {
-    super(`run halted: ${reason}`);
+    super(`run halted: ${reason}${detail ? ` (${detail})` : ""}`);
   }
 }

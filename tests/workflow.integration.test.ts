@@ -15,7 +15,11 @@ async function setup(opts: Parameters<typeof createTestDeps>[0] = {}) {
   const status = async () => (await one<{ status: string }>(`select status from runs where id = $1`)).status;
   const count = async (table: string) =>
     (await one<{ n: number }>(`select count(*)::int as n from ${table} where run_id = $1`)).n;
-  return { ...t, runId, status, count };
+  const nodes = async () =>
+    (await t.db.withOrg(ORG, (tx) => tx.query<{ node: string }>(`select node from node_runs where run_id = $1 order by created_at`, [runId]))).map((r) => r.node);
+  const artifact = async <T = unknown>(kind: string) =>
+    (await t.db.withOrg(ORG, (tx) => tx.query<{ content: T }>(`select content from run_artifacts where run_id = $1 and kind = $2`, [runId, kind])))[0]?.content as T;
+  return { ...t, runId, status, count, nodes, artifact };
 }
 
 afterEach(() => setDeps(undefined));
@@ -28,7 +32,8 @@ describe("seo article workflow", () => {
     await waitForHook(run, { token: approvalToken(t.runId) });
     // Suspended: everything up to checks is done, nothing has been published.
     await expect.poll(t.status).toBe("awaiting_approval");
-    expect(await t.count("run_artifacts")).toBe(4);
+    // research, brief, draft, claim_check, checks
+    expect(await t.count("run_artifacts")).toBe(5);
     expect(await t.count("outbox")).toBe(0);
     expect(t.cms.publishCalls).toBe(0);
     expect(await run.status).not.toBe("completed");
@@ -61,13 +66,90 @@ describe("seo article workflow", () => {
     expect(await t.count("outbox")).toBe(0);
   });
 
-  it("still asks for approval when checks fail, showing the failures", async () => {
-    const t = await setup({ fake: { brandVoice: { passed: false, issues: ["Hype words"] } } });
+  it("still asks for approval when an SEO check fails, showing the failure", async () => {
+    const t = await setup({ fake: { draft: { title: "A guide to something else" } } });
     const run = await start(seoArticleWorkflow, [ORG, t.runId]);
     await waitForHook(run, { token: approvalToken(t.runId) });
     await resumeHook(approvalToken(t.runId), { approved: false, decidedBy: "e@example.com", comment: "" });
     const report = await run.returnValue;
     expect(report.checksPassed).toBe(false);
+  });
+
+  it("brand voice is a warning: it does not fail the checks or send the draft back", async () => {
+    const t = await setup({ fake: { brandVoice: { passed: false, issues: ["Hype words"] } } });
+    const run = await start(seoArticleWorkflow, [ORG, t.runId]);
+    await waitForHook(run, { token: approvalToken(t.runId) });
+    expect(await t.nodes()).toEqual(["research", "brief", "draft", "claim-check", "checks"]);
+    await resumeHook(approvalToken(t.runId), { approved: false, decidedBy: "e@example.com", comment: "" });
+    const report = await run.returnValue;
+    expect(report.checksPassed).toBe(true);
+  });
+
+  it("a fabricated claim is rejected, revised twice, then the run needs a human and is never published", async () => {
+    const t = await setup({ fake: { draftMode: "fabricated" } });
+    const run = await start(seoArticleWorkflow, [ORG, t.runId]);
+
+    const report = await run.returnValue;
+    expect(report).toMatchObject({ outcome: "needs_human", reason: "ungrounded_draft" });
+    expect(await t.status()).toBe("needs_human");
+    // One draft and exactly two revisions, each followed by the gate. Brand voice and SEO checks never ran.
+    expect(await t.nodes()).toEqual([
+      "research", "brief",
+      "draft", "claim-check",
+      "draft-revision", "claim-check",
+      "draft-revision", "claim-check",
+    ]);
+    const gate = await t.artifact<{ passed: boolean; attempt: number; failures: { kind: string; text: string }[] }>("claim_check");
+    expect(gate).toMatchObject({ passed: false, attempt: 3 });
+    expect(gate.failures[0]).toMatchObject({ kind: "uncited_number" });
+    expect(gate.failures[0].text).toContain("90% of teams");
+    // Nothing downstream happened: no approval was requested, so nothing could be published.
+    expect(await t.count("approvals")).toBe(0);
+    expect(await t.count("outbox")).toBe(0);
+    expect(await t.count("publications")).toBe(0);
+    expect(t.cms.publishCalls).toBe(0);
+    await expect(resumeHook(approvalToken(t.runId), { approved: true, decidedBy: "e@example.com", comment: "" })).rejects.toThrow();
+    expect(t.cms.publishCalls).toBe(0);
+  });
+
+  it("a draft that is fixed on the first revision goes on to approval", async () => {
+    const t = await setup({ fake: { draftMode: "fabricated-once" } });
+    const run = await start(seoArticleWorkflow, [ORG, t.runId]);
+    await waitForHook(run, { token: approvalToken(t.runId) });
+    expect(await t.nodes()).toEqual(["research", "brief", "draft", "claim-check", "draft-revision", "claim-check", "checks"]);
+    expect(await t.artifact("claim_check")).toMatchObject({ passed: true, attempt: 2 });
+    const draft = await t.artifact<{ bodyMarkdown: string }>("draft");
+    expect(draft.bodyMarkdown).not.toContain("90%");
+    await resumeHook(approvalToken(t.runId), { approved: false, decidedBy: "e@example.com", comment: "" });
+    await run.returnValue;
+  });
+
+  it("an unsupported citation and a dangling reference both stop the run", async () => {
+    for (const draftMode of ["unsupported", "dangling"] as const) {
+      const t = await setup({ fake: { draftMode } });
+      const report = await (await start(seoArticleWorkflow, [ORG, t.runId])).returnValue;
+      expect(report.outcome, draftMode).toBe("needs_human");
+      expect(await t.count("approvals")).toBe(0);
+    }
+  });
+
+  it("halts at the draft step when research read no competitor page, without drafting", async () => {
+    const t = await setup({ fake: { researchSkipsPages: true } });
+    const run = await start(seoArticleWorkflow, [ORG, t.runId]);
+
+    const report = await run.returnValue;
+    expect(report).toMatchObject({ outcome: "halted", reason: "research_insufficient" });
+    expect(await t.status()).toBe("halted");
+    expect(await t.nodes()).toEqual(["research", "brief", "draft"]);
+    const [draftRow] = await t.db.withOrg(ORG, (tx) =>
+      tx.query<{ status: string; model_steps: number; error: string }>(
+        `select status, model_steps, error from node_runs where run_id = $1 and node = 'draft'`, [t.runId]),
+    );
+    expect(draftRow).toEqual({ status: "halted", model_steps: 0, error: "research_insufficient: no competitor page was read" });
+    expect(await t.count("approvals")).toBe(0);
+    expect(t.cms.publishCalls).toBe(0);
+    const kinds = await t.db.withOrg(ORG, (tx) => tx.query<{ kind: string }>(`select kind from run_artifacts where run_id = $1`, [t.runId]));
+    expect(kinds.map((k) => k.kind)).not.toContain("draft");
   });
 
   it("halts the run when the budget is exceeded, before any approval or publish", async () => {

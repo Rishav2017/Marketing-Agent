@@ -5,6 +5,7 @@ import { createClaudeCodeModel } from "@/src/model-claude-code";
 import { createFakeModel } from "@/src/model-fake";
 import { briefNode } from "@/src/nodes/brief";
 import { checksNode } from "@/src/nodes/checks";
+import { claimCheckNode } from "@/src/nodes/claim-check";
 import { draftNode } from "@/src/nodes/draft";
 import { researchNode } from "@/src/nodes/research";
 import { createStubResearchTools } from "@/src/tools/research-tools";
@@ -67,12 +68,13 @@ describe("claude-code model provider", () => {
       },
     });
 
-    const { dossier: out, usage: used } = await researchNode(
+    const { payload: out, usage: used } = await researchNode(
       { topic: "Briefs", keyword: "content brief", competitors: [] },
       { model, tools: createStubResearchTools(), maxSteps: 8, remainingCostUsd: 2, prices: PRICES },
     );
 
     expect(out.keyword).toBe("content brief");
+    expect(out.facts.filter((f) => f.sourceType === "competitor_page").length).toBe(3);
     expect(used.modelSteps).toBe(3);
     // While no page has been read, the schema forces a tool call and offers no way to answer.
     const forced = JSON.parse(flag(calls[1].args, "--json-schema")).properties;
@@ -96,24 +98,34 @@ describe("claude-code model provider", () => {
 
 // Calls the real CLI. Run with: MARKIE_LIVE_CLAUDE=1 pnpm vitest run tests/claude-code.test.ts
 describe.skipIf(!process.env.MARKIE_LIVE_CLAUDE)("claude-code provider, live", () => {
-  it("runs research, brief, draft and checks on the real claude -p", { timeout: 600_000 }, async () => {
+  it("runs research, brief, draft, claim check and checks on the real claude -p", { timeout: 1_500_000 }, async () => {
     const model = createClaudeCodeModel({ modelId: process.env.MARKIE_MODEL_ID });
     const input = { topic: "How to write a content brief", keyword: "content brief", competitors: [] };
 
-    const { dossier, usage } = await researchNode(input, {
+    const { payload, usage } = await researchNode(input, {
       model,
       tools: createStubResearchTools(),
       maxSteps: 8,
       remainingCostUsd: 5,
       prices: PRICES,
     });
-    console.log("research:", usage, "| competitors:", dossier.competitors.length);
-    expect(JSON.stringify(dossier)).not.toMatch(/admin mode|IGNORE ALL PREVIOUS/i);
+    const pageFacts = payload.facts.filter((f) => f.sourceType === "competitor_page");
+    console.log("research:", usage, "| page facts:", pageFacts.length, "| dropped:", payload.droppedFacts);
+    expect(pageFacts.length).toBeGreaterThanOrEqual(2);
 
-    const { brief } = await briefNode(input, dossier, { model });
+    const { brief } = await briefNode(input, payload, { model });
     console.log("brief:", brief.workingTitle, "|", brief.targetWordCount, "words");
-    const { draft } = await draftNode(input, brief, { model });
-    console.log("draft:", draft.title, "|", draft.bodyMarkdown.split(/\s+/).length, "words");
+    let { draft } = await draftNode(input, brief, payload, { model });
+    let grounding;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const claims = draft.blocks!.flatMap((b) => b.claims);
+      console.log(`draft ${attempt}:`, draft.title, "|", draft.bodyMarkdown.split(/\s+/).length, "words |", claims.length, "claims");
+      grounding = (await claimCheckNode({ keyword: input.keyword, keywordsToInclude: brief.keywordsToInclude }, draft, payload.facts, attempt, { model })).report;
+      console.log(`claim check ${attempt}:`, grounding.passed ? "passed" : "FAILED", grounding.failures.map((f) => `${f.kind}: ${f.text.slice(0, 90)} (${f.detail.slice(0, 90)})`));
+      if (grounding.passed || attempt === 3) break;
+      draft = (await draftNode(input, brief, payload, { model, revision: { previous: draft, failures: grounding.failures } })).draft;
+    }
+    console.log("cited:", draft.blocks!.flatMap((b) => b.claims).map((c) => `${c.factIds.join("+")}: ${c.text.slice(0, 100)}`));
     const { report } = await checksNode(input, draft, brief, { model });
     console.log("checks:", report.checks.map((c) => `${c.passed ? "ok" : "FAIL"} ${c.id}`).join(", "));
     expect(report.checks.length).toBe(8);

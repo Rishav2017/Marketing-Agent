@@ -1,11 +1,23 @@
 import { MockLanguageModelV4 } from "ai/test";
-import type { Brief, Draft, ResearchDossier } from "./schemas";
+import type { Brief, ClaimVerdicts, DraftOutput, ResearchFindings } from "./schemas";
 
 export type FakeModelOptions = {
   /** Tokens reported per call (input, output). */
   tokens?: { input: number; output: number };
   /** Override pieces of the scripted draft, e.g. to make SEO checks fail. */
-  draft?: Partial<Draft>;
+  draft?: Partial<DraftOutput>;
+  /**
+   * How the scripted draft treats grounding:
+   * - "fabricated": every attempt contains a statistic with no citation
+   * - "fabricated-once": only the first attempt does; the revision is clean
+   * - "dangling": a claim cites a Fact id that does not exist
+   * - "unsupported": a claim cites a real Fact that does not say what the claim says
+   */
+  draftMode?: "grounded" | "fabricated" | "fabricated-once" | "dangling" | "unsupported";
+  /** Research never reads a page, even when told to keep using tools. */
+  researchSkipsPages?: boolean;
+  /** Research adds a fact whose quote is not on the page. */
+  researchInventsQuote?: boolean;
   brandVoice?: { passed: boolean; issues: string[] };
   /** Research never answers; it keeps calling tools until something stops it. */
   researchNeverFinishes?: boolean;
@@ -28,6 +40,14 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
       const node = /\[node:(\w+)\]/.exec(flat)?.[1];
       const keyword = /Target keyword: ([^\\"<]+)/.exec(flat)?.[1]?.trim() ?? "the keyword";
       const sawToolResults = call.prompt.some((m) => m.role === "tool");
+      const userText = call.prompt
+        .filter((m) => m.role === "user")
+        .flatMap((m) => (m.content as { type: string; text?: string }[]).map((c) => c.text ?? ""))
+        .join("\n");
+      const tagged = <T,>(tag: string): T | undefined => {
+        const m = new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(userText);
+        return m ? (JSON.parse(m[1]) as T) : undefined;
+      };
 
       const text = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
       const toolCall = (toolName: string, input: unknown) => ({
@@ -44,24 +64,24 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
       } else if (node === "research" && sawToolResults && call.toolChoice?.type === "required") {
         // Told to keep using tools: read the first page the stub SERP returns.
         finish = "tool-calls";
-        content = [toolCall("fetchCompetitorPage", { url: `https://alpha-guides.example/${slugify(keyword)}` })];
+        content = opts.researchSkipsPages
+          ? [toolCall("searchSerp", { keyword })]
+          : [toolCall("fetchCompetitorPage", { url: `https://alpha-guides.example/${slugify(keyword)}` })];
       } else if (node === "research" && (opts.researchNeverFinishes || !sawToolResults)) {
         finish = "tool-calls";
         content = [toolCall("searchSerp", { keyword }), toolCall("getKeywordData", { keyword })];
       } else if (node === "research") {
+        const sourceUrl = `https://alpha-guides.example/${slugify(keyword)}`;
         content = text({
-          keyword,
-          serpSummary: `The top results for "${keyword}" are long how-to guides.`,
-          competitors: [1, 2, 3].map((i) => ({
-            url: `https://competitor-${i}.example/${slugify(keyword)}`,
-            title: `Competitor guide ${i}`,
-            summary: "Covers definitions, steps and common mistakes.",
-            headings: ["What it is", "Step-by-step", "FAQ"],
-            wordCount: 1800,
-          })),
-          contentGaps: ["No worked example", "No checklist"],
-          relatedKeywords: [`${keyword} examples`, `${keyword} checklist`],
-        } satisfies ResearchDossier);
+          facts: [
+            { sourceUrl, statement: "The guide covers the topic in five sections with examples.", quote: "explains the topic in five sections with examples" },
+            { sourceUrl, statement: "It recommends starting with a clear goal and a named audience.", quote: "recommends starting with a clear goal and a named audience" },
+            { sourceUrl, statement: "Reading the guide takes about 12 minutes.", quote: "Reading the guide takes about 12 minutes", value: "12" },
+            ...(opts.researchInventsQuote
+              ? [{ sourceUrl, statement: "The guide is used by 40,000 teams.", quote: "trusted by more than 40,000 teams worldwide", value: "40000" }]
+              : []),
+          ],
+        } satisfies ResearchFindings);
       } else if (node === "brief") {
         content = text({
           workingTitle: `A practical guide to ${keyword}`,
@@ -77,23 +97,56 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
           keywordsToInclude: [keyword, `${keyword} checklist`],
         } satisfies Brief);
       } else if (node === "draft") {
-        const para = (n: number) =>
-          Array.from({ length: n }, (_, i) => `You can apply step ${i + 1} today and measure the result.`).join(" ");
+        const facts = tagged<{ id: string; evidence: string }[]>("facts") ?? [];
+        const idOf = (needle: string) => facts.find((f) => f.evidence.includes(needle))?.id;
+        const sections = idOf("five sections");
+        const goal = idOf("clear goal");
+        const isRevision = userText.includes("<problems>");
+        const mode = opts.draftMode ?? "grounded";
+
+        const para = (n: number) => Array.from({ length: n }, () => "You can apply this step today and measure the result.").join(" ");
+        const cited = (sentence: string, id: string | undefined) => (id ? [{ text: sentence, factIds: [id] }] : []);
+        const s1 = "One competitor guide explains the topic in five sections with examples.";
+        const s2 = "That guide recommends starting with a clear goal and a named audience.";
+
+        const extra: { text: string; claims: { text: string; factIds: string[] }[] }[] = [];
+        if (mode === "fabricated" || (mode === "fabricated-once" && !isRevision)) {
+          extra.push({ text: "Studies show that 90% of teams skip this step entirely.", claims: [] });
+        } else if (mode === "dangling") {
+          const t = "A separate report describes the same approach in detail.";
+          extra.push({ text: t, claims: [{ text: t, factIds: ["F999"] }] });
+        } else if (mode === "unsupported") {
+          const t = "UNSUPPORTED: that guide proves the method works for every team.";
+          extra.push({ text: t, claims: cited(t, sections) });
+        }
+
         content = text({
           title: `A practical guide to ${keyword}`,
           slug: slugify(`guide to ${keyword}`),
           metaDescription: `Learn ${keyword} with a worked example and a checklist you can use today.`.padEnd(60, "."),
-          bodyMarkdown: [
-            `This guide explains ${keyword} in plain terms. ${para(12)}`,
-            `## What ${keyword} is`,
-            para(15),
-            `## How to do it`,
-            para(15),
-            `## Checklist`,
-            para(15),
-          ].join("\n\n"),
+          blocks: [
+            { kind: "p", text: `This guide explains ${keyword} in plain terms. ${para(10)}`, claims: [] },
+            { kind: "h2", text: `What ${keyword} is`, claims: [] },
+            { kind: "p", text: `${s1} ${para(13)}`, claims: cited(s1, sections) },
+            { kind: "h2", text: "How to do it", claims: [] },
+            { kind: "p", text: `${s2} ${para(13)}`, claims: cited(s2, goal) },
+            ...extra.map((e) => ({ kind: "p" as const, ...e })),
+            { kind: "h2", text: "Checklist", claims: [] },
+            { kind: "li", text: "Write down the goal before you start.", claims: [] },
+            { kind: "li", text: "Name the audience in a single sentence.", claims: [] },
+            { kind: "p", text: para(12), claims: [] },
+          ],
           ...opts.draft,
-        } satisfies Draft);
+        } satisfies DraftOutput);
+      } else if (node === "claimcheck") {
+        const claims = tagged<{ index: number; claim: string }[]>("claims") ?? [];
+        content = text({
+          claims: claims.map((c) => {
+            const bad = c.claim.includes("UNSUPPORTED");
+            return { index: c.index, supported: !bad, reason: bad ? "The evidence does not say this." : "Matches the evidence." };
+          }),
+          uncited: [],
+        } satisfies ClaimVerdicts);
       } else if (node === "checks") {
         content = text(opts.brandVoice ?? { passed: true, issues: [] });
       } else {

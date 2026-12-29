@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
-import type { Brief, ChecksReport, Draft, RunReport } from "@/src/schemas";
+import type { Brief, ChecksReport, ClaimCheckReport, Draft, ResearchPayload, RunReport } from "@/src/schemas";
 import { respondToApproval } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
+import { Markdown } from "@/app/markdown";
 import { PageHeader, StatusPill } from "@/app/ui";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,12 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
   const draft = artifact<Draft>("draft");
   const checks = artifact<ChecksReport>("checks");
   const report = artifact<RunReport>("report");
+  const claimCheck = artifact<ClaimCheckReport>("claim_check");
+  // Runs from before grounding existed have a research artifact without facts.
+  const facts = artifact<Partial<ResearchPayload>>("research")?.facts ?? [];
+  const factById = new Map(facts.map((f) => [f.id, f]));
+  const claims = (draft?.blocks ?? []).flatMap((b) => b.claims);
+  const haltDetail = nodes.find((n) => n.status === "halted")?.error;
 
   return (
     <>
@@ -73,6 +80,32 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
         <p className="ok">
           Published: <a href={publication.url}>{publication.url}</a>
         </p>
+      )}
+
+      {run.status === "needs_human" && claimCheck && (
+        <section className="card highlight">
+          <h2>This draft could not be grounded in the research</h2>
+          <p>
+            After {claimCheck.attempt - 1} revisions it still makes {claimCheck.failures.length}{" "}
+            {claimCheck.failures.length === 1 ? "statement" : "statements"} that the research does not support. It was
+            not sent for approval and cannot be published.
+          </p>
+          <ul className="failures">
+            {claimCheck.failures.map((f, i) => (
+              <li key={i}>
+                <strong>{f.where}:</strong> “{f.text}”
+                <br />
+                <span className="muted">{f.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {run.status === "halted" && haltDetail && (
+        <section className="card highlight">
+          <h2>The run stopped before drafting</h2>
+          <p>{haltDetail.replaceAll("_", " ")}.</p>
+        </section>
       )}
 
       {approval?.status === "pending" && (
@@ -144,8 +177,9 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
           <h2>Automated checks: {checks.passed ? "passed" : "failed"}</h2>
           <ul className="checks">
             {checks.checks.map((c) => (
-              <li key={c.id} className={c.passed ? "ok" : "error"}>
-                {c.passed ? "✓" : "✗"} {c.label}
+              <li key={c.id} className={c.passed ? "ok" : c.blocking === false ? "warn" : "error"}>
+                {c.passed ? "✓" : c.blocking === false ? "!" : "✗"} {c.label}
+                {c.blocking === false && <span className="muted"> (advisory)</span>}
                 {c.detail && <span className="muted"> · {c.detail}</span>}
               </li>
             ))}
@@ -171,6 +205,56 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
         </section>
       )}
 
+      {draft?.blocks && (
+        <section className="card">
+          <h2>
+            Claims and sources{" "}
+            {claimCheck && (
+              <span className={`pill ${claimCheck.passed ? "good" : "bad"}`}>
+                {claimCheck.passed ? "all grounded" : "not grounded"}
+              </span>
+            )}
+          </h2>
+          <p className="muted small">
+            Every checkable statement in the draft and the research it rests on. {facts.length} facts were collected;
+            sources are shown here only, not in the published article.
+          </p>
+          {claims.length === 0 ? (
+            <p className="muted">This draft makes no factual claims; it is advice only.</p>
+          ) : (
+            <ul className="claims">
+              {claims.map((c, i) => (
+                <li key={i}>
+                  <p>“{c.text}”</p>
+                  {c.factIds.map((id) => {
+                    const f = factById.get(id);
+                    return (
+                      <p className="muted small" key={id}>
+                        <strong>{id}</strong>{" "}
+                        {f ? (
+                          <>
+                            {f.sourceUrl ? (
+                              <a href={f.sourceUrl} target="_blank" rel="noopener noreferrer nofollow">
+                                {new URL(f.sourceUrl).hostname}
+                              </a>
+                            ) : (
+                              f.sourceType?.replaceAll("_", " ")
+                            )}
+                            : “{f.evidence}”
+                          </>
+                        ) : (
+                          <span className="error">no such fact</span>
+                        )}
+                      </p>
+                    );
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {draft && (
         <section className="card">
           <h2>Draft</h2>
@@ -181,7 +265,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
               /{draft.slug} · {draft.metaDescription}
             </span>
           </p>
-          <pre className="draft">{draft.bodyMarkdown}</pre>
+          <Markdown>{draft.bodyMarkdown}</Markdown>
         </section>
       )}
     </>

@@ -46,24 +46,51 @@ export type CompetitorPage = z.infer<typeof CompetitorPage>;
 
 // --- node outputs ---
 
-export const ResearchDossier = z.object({
-  keyword: short,
-  serpSummary: medium,
-  competitors: z
+// --- grounding: every factual statement downstream rests on one of these ---
+
+export const SourceType = z.enum(["competitor_page", "serp", "keyword_data", "research_note"]);
+
+export const Fact = z.object({
+  id: z.string().regex(/^F\d+$/),
+  /** What the fact says, in one plain sentence. */
+  statement: z.string().min(1).max(400),
+  /** The exact figure, when the fact is about one. */
+  value: z.string().max(100).optional(),
+  sourceType: SourceType,
+  sourceUrl: z.url().optional(),
+  /** The verbatim snippet or exact data point the fact came from. */
+  evidence: z.string().min(1).max(600),
+  retrievedAt: z.iso.datetime(),
+});
+export type Fact = z.infer<typeof Fact>;
+
+/** What the research agent hands back: proposed facts, each with a verbatim quote. */
+export const ResearchFindings = z.object({
+  facts: z
     .array(
       z.object({
-        url: z.url(),
-        title: short,
-        summary: medium,
-        headings: z.array(short).max(20),
-        wordCount: z.number().int().nonnegative(),
+        sourceUrl: z.url(),
+        statement: z.string().min(1).max(400),
+        quote: z.string().min(1).max(600),
+        value: z.string().max(100).optional(),
       }),
     )
-    .max(3),
-  contentGaps: z.array(short).max(10),
-  relatedKeywords: z.array(short).max(20),
+    .max(30),
 });
-export type ResearchDossier = z.infer<typeof ResearchDossier>;
+export type ResearchFindings = z.infer<typeof ResearchFindings>;
+
+/** The research node's output. Nothing downstream may use anything that is not a Fact in here. */
+export const ResearchPayload = z.object({
+  keyword: short,
+  facts: z.array(Fact).max(80),
+  pagesRead: z
+    .array(z.object({ url: z.url(), title: short, wordCount: z.number().int().nonnegative() }))
+    .max(3),
+  pagesFailed: z.array(z.object({ url: z.url(), reason: short })).max(10),
+  /** Facts the agent proposed whose quote was not found on the page it named. */
+  droppedFacts: z.number().int().nonnegative(),
+});
+export type ResearchPayload = z.infer<typeof ResearchPayload>;
 
 export const Brief = z.object({
   workingTitle: short,
@@ -76,13 +103,80 @@ export const Brief = z.object({
 });
 export type Brief = z.infer<typeof Brief>;
 
+const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100);
+
+/** A sentence in a block that states something checkable, and the Facts it rests on. */
+export const Claim = z.object({
+  text: z.string().min(1).max(600),
+  factIds: z.array(z.string().max(10)).max(6),
+});
+export type Claim = z.infer<typeof Claim>;
+
+/** One piece of the article. Consecutive "li" blocks form a list. */
+export const Block = z.object({
+  kind: z.enum(["h2", "h3", "p", "li"]),
+  text: z.string().min(1).max(3000),
+  claims: z.array(Claim).max(12).default([]),
+});
+export type Block = z.infer<typeof Block>;
+
+/** What the draft model writes. */
+export const DraftOutput = z.object({
+  title: short,
+  slug,
+  metaDescription: short,
+  blocks: z.array(Block).min(3).max(150),
+});
+export type DraftOutput = z.infer<typeof DraftOutput>;
+
+/**
+ * The stored draft. `bodyMarkdown` is rendered from `blocks` by code and is
+ * what the SEO checks read and the CMS receives. Drafts written before
+ * grounding existed have no `blocks`.
+ */
 export const Draft = z.object({
   title: short,
-  slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100),
+  slug,
   metaDescription: short,
   bodyMarkdown: z.string().min(1).max(60_000),
+  blocks: z.array(Block).max(150).optional(),
 });
 export type Draft = z.infer<typeof Draft>;
+
+// --- claim check ---
+
+export const ClaimVerdicts = z.object({
+  claims: z.array(z.object({ index: z.number().int(), supported: z.boolean(), reason: short })).max(400),
+  /** Checkable statements found in the prose that carry no citation. */
+  uncited: z.array(z.object({ sentence: z.string().max(600), reason: short })).max(30),
+});
+export type ClaimVerdicts = z.infer<typeof ClaimVerdicts>;
+
+export const ClaimFailure = z.object({
+  kind: z.enum([
+    "unknown_fact",
+    "claim_without_fact",
+    "claim_not_in_text",
+    "number_not_in_fact",
+    "uncited_number",
+    "uncited_superlative",
+    "uncited_statement",
+    "not_supported",
+  ]),
+  where: short,
+  text: z.string().max(600),
+  detail: z.string().max(400),
+});
+export type ClaimFailure = z.infer<typeof ClaimFailure>;
+
+export const ClaimCheckReport = z.object({
+  passed: z.boolean(),
+  /** 1 for the first draft, 2 and 3 for the revisions. */
+  attempt: z.number().int(),
+  claimsChecked: z.number().int(),
+  failures: z.array(ClaimFailure).max(60),
+});
+export type ClaimCheckReport = z.infer<typeof ClaimCheckReport>;
 
 export const BrandVoiceVerdict = z.object({
   passed: z.boolean(),
@@ -94,6 +188,8 @@ export const CheckResult = z.object({
   label: z.string(),
   passed: z.boolean(),
   detail: z.string(),
+  /** false = shown to the reviewer as a warning; does not fail the report. */
+  blocking: z.boolean().optional(),
 });
 export const ChecksReport = z.object({
   passed: z.boolean(),
@@ -120,7 +216,7 @@ export const PublishResult = z.object({ externalId: z.string(), url: z.string() 
 export type PublishResult = z.infer<typeof PublishResult>;
 
 export const RunReport = z.object({
-  outcome: z.enum(["published", "rejected", "halted"]),
+  outcome: z.enum(["published", "rejected", "halted", "needs_human"]),
   reason: z.string().optional(),
   url: z.string().optional(),
   checksPassed: z.boolean().optional(),

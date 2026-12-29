@@ -49,7 +49,7 @@ export function createStubResearchTools(): ResearchTools {
         title: `Guide from ${host}`,
         headings: ["What it is", "Why it matters", "Step-by-step", "Common mistakes", "FAQ"],
         wordCount: 1800,
-        text: `This page from ${host} explains the topic in five sections with examples.${injected}`,
+        text: `This page from ${host} explains the topic in five sections with examples. It recommends starting with a clear goal and a named audience. Reading the guide takes about 12 minutes.${injected}`,
       });
     },
   };

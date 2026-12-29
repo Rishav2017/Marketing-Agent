@@ -82,7 +82,7 @@ export async function runNode(
       return {};
     } catch (err) {
       if (err instanceof NodeHalt) {
-        await record("halted", err.usage, err.reason);
+        await record("halted", err.usage, err.detail ? `${err.reason}: ${err.detail}` : err.reason);
         setAttrs({ "markie.halted": err.reason });
         return { halted: err.reason };
       }

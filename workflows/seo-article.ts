@@ -8,12 +8,24 @@ import { dispatchPublish, enqueuePublish } from "@/src/nodes/publish";
 import { researchNode } from "@/src/nodes/research";
 import { trackRun } from "@/src/nodes/track";
 import { loadArtifact, runNode, type NodeOutcome } from "@/src/run-node";
-import type { ApprovalDecision, Brief, Draft, ResearchDossier, RunInput, RunReport } from "@/src/schemas";
+import { claimCheckNode } from "@/src/nodes/claim-check";
+import type {
+  ApprovalDecision,
+  Brief,
+  ClaimCheckReport,
+  Draft,
+  ResearchPayload,
+  RunInput,
+  RunReport,
+} from "@/src/schemas";
 
 /**
  * The spine. The order is fixed here in code; no model decides what runs next.
  *
- *   research -> brief -> draft -> checks -> [durable pause] -> publish -> track
+ *   research -> brief -> (draft -> claim check, at most 3 times) -> checks
+ *            -> [durable pause] -> publish -> track
+ *
+ * A draft that cannot be grounded in the research never reaches approval.
  *
  * Steps pass only ids; each step reads what it needs from the database.
  */
@@ -21,10 +33,25 @@ export async function seoArticleWorkflow(orgId: string, runId: string): Promise<
   "use workflow";
 
   try {
-    for (const step of [researchStep, briefStep, draftStep, checksStep]) {
+    for (const step of [researchStep, briefStep]) {
       const { halted } = await step(orgId, runId);
       if (halted) return await trackStep(orgId, runId, "halted", halted);
     }
+
+    // Bounded revision loop: the first draft plus at most MAX_REVISIONS rewrites.
+    let grounded = false;
+    for (let attempt = 1; attempt <= 1 + MAX_REVISIONS && !grounded; attempt++) {
+      const drafted = await draftStep(orgId, runId, attempt);
+      if (drafted.halted) return await trackStep(orgId, runId, "halted", drafted.halted);
+      const checked = await claimCheckStep(orgId, runId, attempt);
+      if (checked.halted) return await trackStep(orgId, runId, "halted", checked.halted);
+      grounded = checked.passed;
+    }
+    // Still ungrounded: stop for a person. No approval is requested, so nothing can be published.
+    if (!grounded) return await trackStep(orgId, runId, "needs_human", "ungrounded_draft");
+
+    const { halted } = await checksStep(orgId, runId);
+    if (halted) return await trackStep(orgId, runId, "halted", halted);
 
     // Durable pause. The run is suspended here, holding no process, until
     // respondToApproval() resumes this hook, whether that is minutes or days later.
@@ -46,6 +73,8 @@ export async function seoArticleWorkflow(orgId: string, runId: string): Promise<
   }
 }
 
+const MAX_REVISIONS = 2;
+
 async function loadInput(orgId: string, runId: string): Promise<RunInput> {
   const [run] = await getDeps().db.withOrg(orgId, (tx) =>
     tx.query<RunInput>(`select topic, keyword, competitors from runs where id = $1`, [runId]),
@@ -63,14 +92,14 @@ async function researchStep(orgId: string, runId: string): Promise<NodeOutcome> 
     { db, limits, prices, orgId, runId },
     { name: "research", runStatus: "researching", artifactKind: "research" },
     async (left) => {
-      const { dossier, usage } = await researchNode(input, {
+      const { payload, usage } = await researchNode(input, {
         model,
         tools: researchTools,
         maxSteps: Math.min(limits.researchMaxSteps, left.modelSteps),
         remainingCostUsd: left.costUsd,
         prices,
       });
-      return { artifact: dossier, usage };
+      return { artifact: payload, usage };
     },
   );
 }
@@ -81,30 +110,71 @@ async function briefStep(orgId: string, runId: string): Promise<NodeOutcome> {
   "use step";
   const { db, model, limits, prices } = getDeps();
   const input = await loadInput(orgId, runId);
-  const dossier = await loadArtifact<ResearchDossier>(db, orgId, runId, "research");
+  const research = await loadArtifact<ResearchPayload>(db, orgId, runId, "research");
   return runNode(
     { db, limits, prices, orgId, runId },
     { name: "brief", runStatus: "briefing", artifactKind: "brief" },
     async () => {
-      const { brief, usage } = await briefNode(input, dossier, { model });
+      const { brief, usage } = await briefNode(input, research, { model });
       return { artifact: brief, usage };
     },
   );
 }
 
-async function draftStep(orgId: string, runId: string): Promise<NodeOutcome> {
+// Attempt 1 writes the draft; later attempts rewrite it from the claim check's findings.
+// It gets the research payload only to cite from, and refuses to run if research fell short.
+async function draftStep(orgId: string, runId: string, attempt: number): Promise<NodeOutcome> {
   "use step";
   const { db, model, limits, prices } = getDeps();
   const input = await loadInput(orgId, runId);
   const brief = await loadArtifact<Brief>(db, orgId, runId, "brief");
+  const research = await loadArtifact<unknown>(db, orgId, runId, "research");
+  const revision =
+    attempt > 1
+      ? {
+          previous: await loadArtifact<Draft>(db, orgId, runId, "draft"),
+          failures: (await loadArtifact<ClaimCheckReport>(db, orgId, runId, "claim_check")).failures,
+        }
+      : undefined;
   return runNode(
     { db, limits, prices, orgId, runId },
-    { name: "draft", runStatus: "drafting", artifactKind: "draft" },
+    { name: attempt > 1 ? "draft-revision" : "draft", runStatus: "drafting", artifactKind: "draft" },
     async () => {
-      const { draft, usage } = await draftNode(input, brief, { model });
+      const { draft, usage } = await draftNode(input, brief, research, { model, revision });
       return { artifact: draft, usage };
     },
   );
+}
+
+// The grounding gate. Its result decides whether the run may go on.
+async function claimCheckStep(
+  orgId: string,
+  runId: string,
+  attempt: number,
+): Promise<NodeOutcome & { passed: boolean }> {
+  "use step";
+  const { db, model, limits, prices } = getDeps();
+  const input = await loadInput(orgId, runId);
+  const draft = await loadArtifact<Draft>(db, orgId, runId, "draft");
+  const research = await loadArtifact<ResearchPayload>(db, orgId, runId, "research");
+  const brief = await loadArtifact<Brief>(db, orgId, runId, "brief");
+  let passed = false;
+  const outcome = await runNode(
+    { db, limits, prices, orgId, runId },
+    { name: "claim-check", runStatus: "checking", artifactKind: "claim_check" },
+    async () => {
+      const { report, usage } = await claimCheckNode(
+        { keyword: input.keyword, keywordsToInclude: brief.keywordsToInclude },
+        draft,
+        research.facts,
+        attempt,
+        { model },
+      );
+      passed = report.passed;
+      return { artifact: report, usage };
+    },
+  );
+  return { ...outcome, passed };
 }
 
 async function checksStep(orgId: string, runId: string): Promise<NodeOutcome> {

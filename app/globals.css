@@ -115,7 +115,19 @@ th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--lin
 tr:last-child td { border-bottom: 0; }
 th { color: var(--muted); font-weight: 500; font-size: 13px; }
 .checks { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
-.draft { white-space: pre-wrap; background: var(--soft); border-radius: 8px; padding: 16px; font: 13px/1.6 ui-monospace, monospace; overflow-x: auto; }
+.article { max-width: 720px; font-size: 16px; line-height: 1.7; padding-top: 8px; border-top: 1px solid var(--line); margin-top: 12px; }
+.article h1, .article h2 { display: block; font-size: 22px; font-weight: 600; margin: 28px 0 8px; }
+.article h3 { font-size: 18px; margin: 22px 0 6px; }
+.article p { margin: 12px 0; }
+.article ul, .article ol { margin: 12px 0; padding-left: 24px; }
+.article li { margin: 4px 0; }
+.article blockquote { margin: 12px 0; padding-left: 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.article pre { background: var(--soft); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.claims, .failures { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.claims li { padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.claims p { margin: 2px 0; }
+.failures li { padding: 8px 0; border-top: 1px solid var(--line); }
+.warn { color: var(--wait); }
 code { font: 13px ui-monospace, monospace; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
 .issue { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; margin-top: 10px; }
 .issue.error { border-left-color: var(--bad); }

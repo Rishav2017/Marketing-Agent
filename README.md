@@ -3,7 +3,7 @@
 One durable pipeline: topic + keyword in, published article out, with a human approval in the middle.
 
 ```
-research -> brief -> draft -> checks -> [approval pause] -> publish -> track
+research -> brief -> (draft -> claim check, at most 3 times) -> checks -> [approval pause] -> publish -> track
 ```
 
 ## Run it locally
@@ -82,12 +82,24 @@ Rules worth keeping:
 
 - Research never gets the CMS, and the publish step never gets a model or research tools.
 - Fetched page content is data. The research agent can only fetch URLs from the SERP or the user's
-  competitor list, and its only output is a schema-validated dossier with length-capped fields.
+  competitor list, and its only output is a payload of Facts with length-capped fields.
+- Drafts are grounded. A Fact from a page is kept only if its quote is really on that page. The draft
+  cites Fact ids for every checkable sentence, and the claim check (`src/nodes/claim-check.ts`, rules in
+  `src/grounding.ts`) rejects unknown ids, numbers that are not in the cited Fact, and numbers, dates,
+  superlatives or comparisons outside a cited claim; one model call then reads each claim against its
+  evidence. A failing draft is rewritten at most twice, then the run ends as `needs_human` without ever
+  asking for approval.
+- The draft step refuses to run unless research read at least one competitor page and verified two
+  Facts from it, or recorded an explicit Fact saying why it could not.
+- Brand voice is advisory: it is shown to the reviewer and never fails the checks.
 - A run publishes at most once: `outbox` has a unique `(org_id, idempotency_key)` and the CMS call
   carries the same key.
 - A run stops with status `halted` when it exceeds `MARKIE_MAX_MODEL_STEPS` or `MARKIE_MAX_COST_USD`.
 
 ## Not built yet
+
+- "Edit and re-check" for a run that ended as `needs_human`; today the only way forward is a new run.
+- Facts about the publisher's own product: drafts make no factual claims about it yet.
 
 - A real CMS: publishing still goes to the stub.
 - DataForSEO request costs are not counted in the run budget, which covers model usage only.

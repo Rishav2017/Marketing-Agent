@@ -5,6 +5,8 @@ import { jobRunSchema } from "@/lib/job-runs";
 import { useOrganization } from "@/lib/organization";
 
 const scanState = z.object({
+  /** False while nothing is set up that could do this scan's searches. */
+  can_search: z.boolean(),
   last_scan_at: z.string().nullable(),
   running: jobRunSchema.nullable(),
   /** The newest scan that is over, also if it failed. */

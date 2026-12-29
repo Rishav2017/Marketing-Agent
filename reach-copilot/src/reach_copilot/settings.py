@@ -72,7 +72,9 @@ class Settings(BaseSettings):
     email_from_name: str = Field(default="Reach Copilot", pattern=r"^[^\x00-\x1f\x7f]*$")
 
     # Outside services. Fakes are refused in production when a provider is built.
-    search_provider: Literal["fake", "serper"] = "fake"
+    # The Google search. With "none" there are no ranking scans, and fresh scans need a research
+    # tool that the organization connected.
+    search_provider: Literal["none", "fake", "serper"] = "fake"
     serper_api_key: SecretStr | None = None
     # The most Google searches any organization may make in a calendar month (UTC), whatever
     # its plan allows.

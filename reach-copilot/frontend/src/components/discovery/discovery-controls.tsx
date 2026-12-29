@@ -69,8 +69,14 @@ function Controls({ kind, discovery }: { kind: ScanKind; discovery: Discovery })
   const { id, can, pagePath } = useOrganization();
   const client = useQueryClient();
   const { paused } = discovery;
-  const searches = discovery.searches + (kind === "fresh" ? discovery.subreddit_searches.length : 0);
-  const { last_scan_at: lastScanAt, running, last_run: lastRun } = discovery[kind];
+  const searches =
+    discovery.searches + (kind === "fresh" ? discovery.subreddit_searches.length : 0);
+  const {
+    can_search: canSearch,
+    last_scan_at: lastScanAt,
+    running,
+    last_run: lastRun,
+  } = discovery[kind];
   const { run: followed } = useJobRun(id, running?.id ?? null);
   const isOver = followed?.status === "succeeded" || followed?.status === "failed";
   const current = running && !isOver ? (followed ?? running) : null;
@@ -89,14 +95,20 @@ function Controls({ kind, discovery }: { kind: ScanKind; discovery: Discovery })
       title={
         <span className="flex flex-wrap items-center gap-2">
           {scans[kind].title}
-          {current ? <Badge tone="accent">Scanning</Badge> : paused && <Badge tone="warning">Paused</Badge>}
+          {current ? (
+            <Badge tone="accent">Scanning</Badge>
+          ) : (
+            paused && <Badge tone="warning">Paused</Badge>
+          )}
         </span>
       }
       description={scans[kind].description}
     >
       <p>{lastScanAt ? `Last scan: ${formatMoment(lastScanAt)}` : "No scan has finished yet."}</p>
       {current && <Progress run={current} />}
-      {!current && failure && <Attention>{`The last scan stopped early. ${failure.message}`}</Attention>}
+      {!current && failure && (
+        <Attention>{`The last scan stopped early. ${failure.message}`}</Attention>
+      )}
       {paused && (
         <p className="text-muted">
           {current
@@ -104,6 +116,23 @@ function Controls({ kind, discovery }: { kind: ScanKind; discovery: Discovery })
             : "Discovery is paused, so no scan starts until it is resumed."}
         </p>
       )}
+      {!canSearch &&
+        (kind === "ranking" ? (
+          <p className="text-muted">
+            Rankings need Google search, and it is not set up. Fresh scans work without it.
+          </p>
+        ) : (
+          <p className="text-muted">
+            Nothing is connected that can find threads.{" "}
+            {can("manage_integrations") ? (
+              <Link href={pagePath("/integrations")} className={linkClass}>
+                Connect a research tool
+              </Link>
+            ) : (
+              "Ask an owner or admin to connect a research tool."
+            )}
+          </p>
+        ))}
       {searches === 0 && (
         <p className="text-muted">
           There is nothing to search for yet.{" "}
@@ -113,7 +142,11 @@ function Controls({ kind, discovery }: { kind: ScanKind; discovery: Discovery })
         </p>
       )}
       {can("manage_discovery") && (
-        <Buttons kind={kind} paused={paused} canScan={!paused && !current && searches > 0} />
+        <Buttons
+          kind={kind}
+          paused={paused}
+          canScan={canSearch && !paused && !current && searches > 0}
+        />
       )}
     </Card>
   );
@@ -125,7 +158,7 @@ function Progress({ run: { status, done, total } }: { run: JobRun }) {
     status === "queued"
       ? "Waiting to start"
       : !known
-        ? "Searching Google"
+        ? "Searching"
         : done < total
           ? `Searched ${done} of ${total}`
           : "Rating what was found";
@@ -166,7 +199,11 @@ function Buttons({ kind, paused, canScan }: { kind: ScanKind; paused: boolean; c
       );
     },
     onError: (error) => {
-      toast({ tone: "error", title: "The scan did not start", description: describeError(error) });
+      toast({
+        tone: "error",
+        title: "The scan did not start",
+        description: describeError(error),
+      });
       // Someone else may have paused discovery or started a scan.
       return client.invalidateQueries({ queryKey });
     },
@@ -185,7 +222,11 @@ function Buttons({ kind, paused, canScan }: { kind: ScanKind; paused: boolean; c
       });
     },
     onError: (error) =>
-      toast({ tone: "error", title: "Nothing was changed", description: describeError(error) }),
+      toast({
+        tone: "error",
+        title: "Nothing was changed",
+        description: describeError(error),
+      }),
   });
 
   return (

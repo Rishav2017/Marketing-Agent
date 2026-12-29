@@ -42,6 +42,7 @@ from reach_copilot.replies.publishing_router import publishing_router
 from reach_copilot.replies.router import router as replies_router
 from reach_copilot.replies.style_router import router as style_examples_router
 from reach_copilot.replies.workflow_router import limit_router, requests_router, workflow_router
+from reach_copilot.research.router import router as research_tools_router
 from reach_copilot.results.router import links_router
 from reach_copilot.results.router import router as results_router
 from reach_copilot.scoring.router import router as scoring_router
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(job_runs_router)
     app.include_router(notifications_router)
     app.include_router(integrations_router)
+    app.include_router(research_tools_router)
     app.include_router(subreddit_app_router)
     app.include_router(threads_router)
     app.include_router(replies_router)

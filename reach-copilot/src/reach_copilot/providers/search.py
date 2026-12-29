@@ -6,10 +6,12 @@ budget and retries.
 
 import enum
 import re
-from typing import Annotated, Protocol
+from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+
+from reach_copilot.providers.calls import ProviderError
 
 PAGE_SIZE = 10
 MAX_TITLE_LENGTH = 300
@@ -71,3 +73,12 @@ class SearchProvider(Protocol):
     ) -> list[SearchResult]:
         """Make one attempt. Return at most `limit` results of one page, best position first."""
         ...
+
+
+class NoSearch:
+    """An installation without a Google search. Scans ask first, so this is the last guard."""
+
+    name = "none"
+
+    def search(self, query: str, **_options: Any) -> list[SearchResult]:
+        raise ProviderError(self.name, "no Google search is set up")

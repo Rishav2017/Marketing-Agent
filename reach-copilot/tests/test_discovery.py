@@ -81,7 +81,7 @@ def audited(session):
 
 def test_a_new_organization_has_not_scanned_yet(owner, first):
     now = datetime.now(UTC)
-    never = {"last_scan_at": None, "running": None, "last_run": None}
+    never = {"can_search": True, "last_scan_at": None, "running": None, "last_run": None}
 
     found = state(owner, first)
 

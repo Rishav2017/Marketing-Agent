@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from reach_copilot.discovery.budget import kept_for_ranking
 from reach_copilot.discovery.fresh_models import FreshCheck
-from reach_copilot.discovery.google import google_search
+from reach_copilot.discovery.google import google_is_set_up, google_search, research_search
 from reach_copilot.discovery.models import DiscoverySettings
 from reach_copilot.discovery.searches import (
     has_fresh_searches,
@@ -55,6 +55,7 @@ from reach_copilot.providers.metered_search import (
 )
 from reach_copilot.providers.search import PAGE_SIZE, Freshness
 from reach_copilot.providers.services import Service
+from reach_copilot.research.search import has_tools
 from reach_copilot.scoring.jobs import scoring_afterwards
 from reach_copilot.tenancy import ORGANIZATION, all_organizations_session, organization_session
 from reach_copilot.threads.models import SearchFeed
@@ -100,7 +101,14 @@ def start_fresh_scan(broker: Broker, session: Session, started_by: uuid.UUID | N
         raise ApiError(
             409, "nothing_to_search", "Add a keyword, a competitor or a search query first."
         )
+    if not can_search(session):
+        raise ApiError(409, "no_search_tool", "Connect a research tool under Integrations first.")
     return find_fresh_threads.start(broker, session, started_by)
+
+
+def can_search(session: Session) -> bool:
+    """Whether anything can look for fresh threads: a research tool, or else Google."""
+    return google_is_set_up() or has_tools(session)
 
 
 def running_fresh_scan(session: Session) -> JobRun | None:
@@ -137,12 +145,14 @@ def find_fresh_threads(session: Session, run: Run) -> None:
 
 
 def search_fresh_threads(session: Session, run: Run) -> None:
-    google = google_search()
+    research = research_search(session)
+    service = Service.RESEARCH_TOOLS if research else Service.GOOGLE_SEARCH
+    google = research or google_search()
     now = datetime.now(UTC)
     planned = plan_searches(
         session, organization_searches(session), now, weekly=subreddit_searches(session).values()
     )
-    kept = kept_for_ranking(len(ranking_searches(session)), now)
+    kept = kept_for_ranking(len(ranking_searches(session)), now) if google_is_set_up() else 0
     session.commit()
     monthly = google.budget_of(run.organization_id)
     budget = max(monthly - kept, 0)
@@ -167,12 +177,12 @@ def search_fresh_threads(session: Session, run: Run) -> None:
             failures += 1
             last_error = error
             if failures == FAILURES_IN_A_ROW:
-                raise unavailable(session, error) from None
+                raise unavailable(session, service, error) from None
         else:
             searched += 1
             failures = 0
     if last_error and not searched:
-        raise unavailable(session, last_error)
+        raise unavailable(session, service, last_error)
     run.report("searching", searched, len(planned))
 
 
@@ -201,7 +211,11 @@ def start_daily_fresh_scans(context: JobContext, day: str) -> None:
         with organization_session(context.engine, organization_id) as session:
             lock_scans(session)
             # This job can run again after a crash.
-            if had_daily_scan(session, due_since) or not has_fresh_searches(session):
+            if (
+                had_daily_scan(session, due_since)
+                or not has_fresh_searches(session)
+                or not can_search(session)
+            ):
                 continue
             run = start_fresh_scan(context.broker, session, None)
             not_sent += run.status == RunStatus.FAILED
@@ -334,9 +348,15 @@ def lock_scans(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
 
 
-def unavailable(session: Session, error: ProviderError) -> RunFailed:
-    tell_if_down(session, Service.GOOGLE_SEARCH, error)
+def unavailable(session: Session, service: Service, error: ProviderError) -> RunFailed:
+    tell_if_down(session, service, error)
     session.commit()
+    if service == Service.RESEARCH_TOOLS:
+        return RunFailed(
+            "research_tools_unavailable",
+            "None of your research tools could search. The threads found so far are saved."
+            " Integrations shows what is wrong with each.",
+        )
     return RunFailed(
         "search_unavailable",
         "Google search is not answering. The threads found so far are saved."

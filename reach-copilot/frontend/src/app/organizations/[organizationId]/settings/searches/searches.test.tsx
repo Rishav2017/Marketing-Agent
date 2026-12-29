@@ -19,7 +19,7 @@ const others = {
   "GET /discovery": () => discovery,
   "GET /search-queries": () => ({ items: [], total: 0 }),
 };
-const scan = { last_scan_at: null, running: null, last_run: null };
+const scan = { can_search: true, last_scan_at: null, running: null, last_run: null };
 const discovery = {
   paused: false,
   searches: 1,

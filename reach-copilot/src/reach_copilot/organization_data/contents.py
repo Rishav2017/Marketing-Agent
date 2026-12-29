@@ -92,6 +92,7 @@ EXPORTED: dict[str, Exported] = {
     "published_reply_checks": exported("What people saw each time they looked at one."),
     "reply_limits": exported("Your daily limit of replies that name your product."),
     "reply_results": exported("Visits and leads, and what each number rests on."),
+    "research_tools": exported("The research tools you connected, without their keys.", "position"),
     "subreddit_apps": exported("The settings of the app for your own subreddit."),
     "subreddit_faqs": exported("The approved answers for that app.", "key"),
     "usage_records": exported("What was used and what it cost us, where we know it."),

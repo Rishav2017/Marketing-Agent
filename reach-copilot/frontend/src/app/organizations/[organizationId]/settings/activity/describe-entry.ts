@@ -112,6 +112,22 @@ const actions: Record<string, { label: string; describe: (entry: Entry) => strin
     describe: ({ details }) =>
       `Prepared the approved answers for the app in r/${text(details.subreddit)}`,
   },
+  research_tool_added: {
+    label: "Research tool added",
+    describe: ({ details }) => `Added the research tool ${text(details.name)} at ${text(details.host)}`,
+  },
+  research_tool_signed_in: {
+    label: "Research tool signed in",
+    describe: ({ details }) => `Signed in to the research tool ${text(details.name)}`,
+  },
+  research_tool_put_first: {
+    label: "Research tool put first",
+    describe: ({ details }) => `Made ${text(details.name)} the first research tool to ask`,
+  },
+  research_tool_removed: {
+    label: "Research tool removed",
+    describe: ({ details }) => `Removed the research tool ${text(details.name)}`,
+  },
   agent_task_started: {
     label: "Agent started",
     describe: ({ details }) => `Gave work to the agent ${spaced(text(details.agent))}`,

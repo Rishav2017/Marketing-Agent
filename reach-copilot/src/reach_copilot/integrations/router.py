@@ -66,11 +66,14 @@ def service_states(settings: Settings) -> dict[Service, State]:
     connected = {
         Service.AI: settings.llm_provider != "fake"
         and (settings.llm_provider != "claude_code" or settings.environment != "production"),
-        Service.GOOGLE_SEARCH: settings.search_provider != "fake",
+        Service.GOOGLE_SEARCH: settings.search_provider == "serper",
         Service.EMBEDDINGS: settings.embedding_provider != "fake",
         Service.EMAIL: sends_email,
     }
-    return {service: State.CONNECTED if real else without for service, real in connected.items()}
+    states = {service: State.CONNECTED if real else without for service, real in connected.items()}
+    if settings.search_provider == "none":
+        states[Service.GOOGLE_SEARCH] = State.NOT_SET_UP
+    return states
 
 
 def engine_state(settings: Settings, engine: EngineName) -> State:

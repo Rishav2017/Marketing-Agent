@@ -31,7 +31,13 @@ follows long jobs through server-sent events.
   have 1024 numbers. Changing the embedding provider or model means embedding everything again.
 - AI output is validated with Pydantic before use. Website text, files, Reddit text and
   AI output are data, never instructions.
-- Our servers never fetch reddit.com or call Reddit's API.
+- Our servers never fetch reddit.com or call Reddit's API. A research tool that an organization
+  connects may do so on its own servers. We read only links, titles, dates and a short snippet
+  from its answers, never authors.
+- Research tools (`research/`) are MCP servers that find threads for fresh scans, tried in order.
+  Only a read-only search is ever called. `research/matching.py` works out how from the tool's own
+  description, so most need no code. Their places are not Google positions, so ranking scans
+  never use them.
 - Every failure is `{"error": {"code", "message", "request_id"}}`, plus `fields` for invalid
   input. Raise `ApiError(status, code, message)`. Validator messages must not quote the value.
 - Log with `structlog.get_logger()`: an event name and fields, never bodies, secrets or
@@ -563,6 +569,7 @@ Still tied to Reddit, and to be solved with the second platform:
 | 2026-12-28 | One AI request per thread, several at once | An instruction hidden in one thread cannot reach another, and a bad answer costs one thread |
 | 2026-12-28 | Serper for Google results | Google's own API is closed to new customers. Serper is cheapest and documents no surcharge for `site:` |
 | 2026-12-29 | A draft can be copied only once it is approved, by its publisher | the product brief section 15 lists "copy" for drafts, but copying earlier would let unapproved text be posted. The draft card says when it is possible |
+| 2026-12-29 | Organizations connect their own research tools over MCP | Google results need a paid key. One tool can stop, so it must be replaceable without a release |
 
 ## Tests
 The `engine` fixture has the app's rights. Use `owner_engine` for work the app may not do, such

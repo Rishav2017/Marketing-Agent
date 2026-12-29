@@ -85,10 +85,12 @@ class GoogleSearch:
         calls_per_second: int,
         budget_for: Callable[[uuid.UUID], int] | None = None,
         report: Callable[[uuid.UUID, Use], None] | None = None,
+        cache_scope: str = "",
     ) -> None:
         """`budget_for` gives an organization's own budget instead of `monthly_budget`.
 
         `report` hears of every search that was counted. Answers from the cache are not.
+        Only searches with the same `cache_scope` share remembered answers.
         """
         self._provider = provider
         self._redis = redis
@@ -96,6 +98,7 @@ class GoogleSearch:
         self._calls_per_second = calls_per_second
         self._budget_for = budget_for
         self._report = report
+        self._cache_name = f"{provider.name}:{cache_scope}" if cache_scope else provider.name
         self._take = redis.register_script(TAKE)
 
     def search(
@@ -111,7 +114,7 @@ class GoogleSearch:
         query = " ".join(query.split())
         if not query or len(query) > MAX_QUERY_LENGTH or page < 1:
             raise ValueError("a search needs a query of 1 to 500 characters and a page from 1")
-        key = cache_key(self._provider.name, query, freshness, page)
+        key = cache_key(self._cache_name, query, freshness, page)
         try:
             if cached := self._cached(key):
                 return cached

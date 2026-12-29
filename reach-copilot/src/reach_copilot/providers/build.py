@@ -14,7 +14,7 @@ from reach_copilot.providers.embeddings import EmbeddingProvider
 from reach_copilot.providers.fakes import FakeAIEngine, FakeEmbeddings, FakeLLMClient, FakeSearch
 from reach_copilot.providers.llm import LLM, LLMClient, Purpose
 from reach_copilot.providers.metered_search import GoogleSearch
-from reach_copilot.providers.search import SearchProvider
+from reach_copilot.providers.search import NoSearch, SearchProvider
 from reach_copilot.providers.serper import SerperSearch
 from reach_copilot.providers.uses import Use
 from reach_copilot.providers.voyage import VoyageEmbeddings
@@ -42,6 +42,8 @@ def build_search(settings: Settings) -> SearchProvider:
     refuse_fake_in_production(settings, "REACH_SEARCH_PROVIDER", settings.search_provider)
     if settings.search_provider == "serper" and settings.serper_api_key:
         return SerperSearch(settings.serper_api_key)
+    if settings.search_provider == "none":
+        return NoSearch()
     return FakeSearch()
 
 

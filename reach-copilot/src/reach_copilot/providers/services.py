@@ -15,6 +15,8 @@ from reach_copilot.providers.uses import TokenUsage
 class Service(enum.StrEnum):
     AI = "ai"
     GOOGLE_SEARCH = "google_search"
+    # Those the organization connected itself. See research/.
+    RESEARCH_TOOLS = "research_tools"
     EMBEDDINGS = "embeddings"
     EMAIL = "email"
 

@@ -13,7 +13,7 @@ from dramatiq import Broker
 from sqlalchemy import func, select, union
 from sqlalchemy.orm import Session
 
-from reach_copilot.discovery.google import google_search
+from reach_copilot.discovery.google import google_is_set_up, google_search
 from reach_copilot.discovery.models import DiscoverySettings, RankingSearch
 from reach_copilot.discovery.searches import (
     organization_searches,
@@ -225,6 +225,10 @@ def start_ranking_scan(broker: Broker, session: Session, started_by: uuid.UUID |
     """
     if not ranking_searches(session):
         raise ApiError(409, "nothing_to_search", "Add a keyword, competitor or search query first.")
+    if not google_is_set_up():
+        raise ApiError(
+            409, "no_google_search", "Rankings need Google search, and it is not set up."
+        )
     lock_ranking_scans(session)
     running = running_ranking_scan(session)
     if running is not None:
@@ -261,6 +265,8 @@ def last_ranking_check(session: Session) -> datetime | None:
 @system_job()
 def start_weekly_ranking_scans(context: JobContext, week: str) -> None:
     """Start a scan for each organization that has something to search and is not paused."""
+    if not google_is_set_up():
+        return
     monday = datetime.strptime(f"{week}-1", "%G-W%V-%u").replace(tzinfo=UTC)
     with all_organizations_session(context.engine) as session:
         paused = select(DiscoverySettings.organization_id).where(DiscoverySettings.paused)

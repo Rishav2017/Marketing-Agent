@@ -69,3 +69,9 @@ per_call = 0
 model = "fake-model"
 since = 2026-01-01
 per_call = 0
+
+# Research tools that an organization connected with its own account. They cost us nothing.
+[[prices]]
+model = "research"
+since = 2026-12-29
+per_call = 0

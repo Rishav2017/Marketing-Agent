@@ -28,12 +28,14 @@ from reach_copilot.audit.actions import (
 from reach_copilot.audit.record import record
 from reach_copilot.discovery.budget import kept_for_ranking
 from reach_copilot.discovery.fresh import (
+    can_search,
     find_fresh_threads,
     last_fresh_scan_at,
     lock_scans,
     running_fresh_scan,
     start_fresh_scan,
 )
+from reach_copilot.discovery.google import google_is_set_up
 from reach_copilot.discovery.models import DiscoverySettings
 from reach_copilot.discovery.ranking import (
     last_ranking_check,
@@ -78,6 +80,7 @@ class Scan:
     running: Callable[[Session], JobRun | None]
     last_at: Callable[[Session], datetime | None]
     start: Callable[[Broker, Session, UUID | None], JobRun]
+    can_search: Callable[[Session], bool]
 
 
 SCANS = {
@@ -87,6 +90,7 @@ SCANS = {
         running_ranking_scan,
         last_ranking_check,
         start_ranking_scan,
+        lambda _session: google_is_set_up(),
     ),
     ScanKind.FRESH: Scan(
         find_fresh_threads.name,
@@ -94,11 +98,14 @@ SCANS = {
         running_fresh_scan,
         last_fresh_scan_at,
         start_fresh_scan,
+        can_search,
     ),
 }
 
 
 class ScanState(BaseModel):
+    # False while nothing is set up that could do this scan's searches.
+    can_search: bool
     # Ranking: when Google last answered a search. Fresh: when a scan last succeeded.
     last_scan_at: datetime | None
     # Follow it with GET /job-runs/{id}/events.
@@ -153,6 +160,7 @@ def scan_state(session: Session, scan: Scan) -> ScanState:
         .limit(1)
     )
     return ScanState(
+        can_search=scan.can_search(session),
         last_scan_at=scan.last_at(session),
         running=JobRunView.of(running) if running else None,
         last_run=JobRunView.of(last_run) if last_run else None,
@@ -171,7 +179,9 @@ def search_budget(access: Access, request: Request) -> SearchBudget:
     return SearchBudget(
         monthly=monthly,
         left=left,
-        kept_for_ranking=kept_for_ranking(len(ranking_searches(access.session)), now),
+        kept_for_ranking=kept_for_ranking(len(ranking_searches(access.session)), now)
+        if google_is_set_up()
+        else 0,
         resets_at=start_of_next_month(now),
     )
 
@@ -220,7 +230,8 @@ scan_limit = paid_limit("discovery-scans", 10, Permission.MANAGE_DISCOVERY)
 
 @router.post("/scans/{kind}", status_code=202, dependencies=[scan_limit])
 def start_scan(kind: ScanKind, access: CanManage, request: Request) -> JobRunView:
-    """Scan now. Refused with 409 `discovery_paused`, `already_running` or `nothing_to_search`."""
+    """Scan now. Refused with 409 `discovery_paused`, `already_running` or `nothing_to_search`,
+    or because nothing is set up to search with."""
     session, scan = access.session, SCANS[kind]
     if is_paused(session):
         raise ApiError(409, "discovery_paused", "Discovery is paused. Resume it to scan.")

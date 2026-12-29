@@ -62,6 +62,10 @@ class Action(enum.StrEnum):
     AGENT_DRAFT_APPROVED = "agent_draft_approved"
     AGENT_DRAFT_REJECTED = "agent_draft_rejected"
     AGENT_DRAFT_OPENED = "agent_draft_opened"
+    RESEARCH_TOOL_ADDED = "research_tool_added"
+    RESEARCH_TOOL_SIGNED_IN = "research_tool_signed_in"
+    RESEARCH_TOOL_PUT_FIRST = "research_tool_put_first"
+    RESEARCH_TOOL_REMOVED = "research_tool_removed"
 
 
 class TargetType(enum.StrEnum):
@@ -80,6 +84,7 @@ class TargetType(enum.StrEnum):
     REPLY_RESULT = "reply_result"
     AGENT_TASK = "agent_task"
     AGENT_DRAFT = "agent_draft"
+    RESEARCH_TOOL = "research_tool"
 
 
 class Target(NamedTuple):
@@ -167,6 +172,12 @@ class KnowledgeSourceChanged(Details):
 class SubredditAppChanged(Details):
     enabled: bool
     subreddit: str | None
+
+
+class ResearchToolChanged(Details):
+    name: str
+    # Not the whole address, in case someone put a key in it.
+    host: str
 
 
 class SubredditFaqChanged(Details):
@@ -294,6 +305,10 @@ DETAILS: dict[Action, type[Details]] = {
     Action.KNOWLEDGE_SOURCE_ADDED: KnowledgeSourceChanged,
     Action.KNOWLEDGE_SOURCE_REMOVED: KnowledgeSourceChanged,
     Action.SUBREDDIT_APP_CHANGED: SubredditAppChanged,
+    Action.RESEARCH_TOOL_ADDED: ResearchToolChanged,
+    Action.RESEARCH_TOOL_SIGNED_IN: ResearchToolChanged,
+    Action.RESEARCH_TOOL_PUT_FIRST: ResearchToolChanged,
+    Action.RESEARCH_TOOL_REMOVED: ResearchToolChanged,
     Action.SUBREDDIT_FAQ_APPROVED: SubredditFaqChanged,
     Action.SUBREDDIT_FAQ_REMOVED: SubredditFaqChanged,
     Action.SUBREDDIT_ANSWERS_EXPORTED: SubredditAnswersExported,

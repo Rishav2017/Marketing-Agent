@@ -17,6 +17,7 @@ const services = {
     { engine: "gemini", state: "not_set_up" },
   ],
 };
+const noTools = { "GET /research-tools": () => ({ items: [] }) };
 const app = {
   enabled: true,
   subreddit: "acmehelp",
@@ -32,7 +33,11 @@ function row(name: string) {
 }
 
 it("says how each service runs and what depends on it", async () => {
-  stubBackend({ "GET /integrations": () => services, "GET /subreddit-app": () => app });
+  stubBackend({
+    ...noTools,
+    "GET /integrations": () => services,
+    "GET /subreddit-app": () => app,
+  });
   renderInOrganization(<Integrations />, ["manage_integrations"]);
   expect(await screen.findByRole("heading", { name: "Outside services" })).toBeInTheDocument();
 
@@ -60,8 +65,14 @@ it("keeps one part when the other cannot be loaded, and tries again", async () =
   const user = userEvent.setup();
   let broken = true;
   stubBackend({
+    ...noTools,
     "GET /integrations": () => (broken ? refusal(400, "broken", "It broke") : services),
-    "GET /subreddit-app": () => ({ ...app, enabled: false, subreddit: null, faqs: 0 }),
+    "GET /subreddit-app": () => ({
+      ...app,
+      enabled: false,
+      subreddit: null,
+      faqs: 0,
+    }),
   });
   renderInOrganization(<Integrations />, ["manage_integrations"]);
   expect(await screen.findByText("The services could not be loaded")).toBeInTheDocument();

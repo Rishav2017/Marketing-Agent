@@ -242,6 +242,11 @@ A new outside service in the browser, such as analytics or a font, needs an entr
 ## Search and AI
 To search Google, also set `REACH_SEARCH_PROVIDER=serper` and `REACH_SERPER_API_KEY`. Without them
 the app starts, but searches are refused. Optional limits are in `.env.example`.
+
+Without Google, set `REACH_SEARCH_PROVIDER=none`. There are then no ranking scans, and fresh scans
+use the research tools that each organization connects under Integrations. Changing
+`REACH_SESSION_SECRET` makes their saved keys unreadable, so they must be connected again.
+
 The app starts without real AI services, but refuses to use the fake ones in production:
 
 | Setting | Value |

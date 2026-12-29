@@ -17,6 +17,7 @@ from reach_copilot.usage.models import Operation, UsageRecord
 OPERATIONS = {
     Service.AI: Operation.AI,
     Service.GOOGLE_SEARCH: Operation.SEARCH,
+    Service.RESEARCH_TOOLS: Operation.SEARCH,
     Service.EMBEDDINGS: Operation.EMBEDDING,
 }
 

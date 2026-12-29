@@ -13,6 +13,7 @@ import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api/client";
 import { useOrganization } from "@/lib/organization";
 import { engineLook } from "../visibility/data";
+import { ResearchTools } from "./research-tools";
 import { useSubredditAppSettings } from "./subreddit-app/data";
 
 const stateSchema = z.enum(["connected", "stand_in", "not_set_up"]);
@@ -48,7 +49,8 @@ const SERVICES: Record<string, ServiceWords> = {
   },
   google_search: {
     name: "Google search",
-    without: "Without it, scans find no ranking or fresh threads.",
+    without:
+      "Ranking scans need it. Fresh scans use your research tools instead, if you connected any.",
     standIn: "The stand-in finds made-up sample threads.",
   },
   embeddings: {
@@ -75,6 +77,7 @@ export function Integrations() {
       />
       {can("manage_integrations") ? (
         <div className="flex flex-col gap-6">
+          <ResearchTools />
           <OutsideServices />
           <SubredditAppCard />
         </div>

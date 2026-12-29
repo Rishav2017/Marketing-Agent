@@ -20,6 +20,7 @@ from reach_copilot.replies import (
     published_models,  # noqa: F401
 )
 from reach_copilot.replies import models as reply_models  # noqa: F401
+from reach_copilot.research import models as research_models  # noqa: F401
 from reach_copilot.results import models as result_models  # noqa: F401
 from reach_copilot.scoring import models as scoring_models  # noqa: F401
 from reach_copilot.subreddit_app import models as subreddit_app_models  # noqa: F401

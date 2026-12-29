@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Permission } from "@/lib/organization";
 import { expectNoAccessibilityProblems } from "@/test/axe";
 import { refusal, stubBackend } from "@/test/backend";
-import { renderInOrganization } from "@/test/organization";
+import { ORGANIZATION_ID, renderInOrganization } from "@/test/organization";
 import { DiscoveryControls } from "./discovery-controls";
 
 const researcher: Permission[] = ["view_work", "manage_discovery"];
@@ -37,7 +37,12 @@ function aRun(changes = {}) {
   };
 }
 
-const never: { last_scan_at: string | null; running: unknown; last_run: unknown } = { last_scan_at: null, running: null, last_run: null };
+const never: {
+  can_search: boolean;
+  last_scan_at: string | null;
+  running: unknown;
+  last_run: unknown;
+} = { can_search: true, last_scan_at: null, running: null, last_run: null };
 
 function aState(changes = {}) {
   return {
@@ -46,7 +51,12 @@ function aState(changes = {}) {
     subreddit_searches: [],
     ranking: never,
     fresh: never,
-    budget: { monthly: 2000, left: 1900, kept_for_ranking: 12, resets_at: "2027-01-01T00:00:00Z" },
+    budget: {
+      monthly: 2000,
+      left: 1900,
+      kept_for_ranking: 12,
+      resets_at: "2027-01-01T00:00:00Z",
+    },
     ...changes,
   };
 }
@@ -70,7 +80,11 @@ it("starts a scan, follows it and then loads the state again", async () => {
   expect(screen.getByRole("button", { name: "Scan now" })).toBeDisabled();
   await expectNoAccessibilityProblems();
 
-  run = aRun({ status: "succeeded", done: 12, finished_at: "2026-12-28T10:01:00Z" });
+  run = aRun({
+    status: "succeeded",
+    done: 12,
+    finished_at: "2026-12-28T10:01:00Z",
+  });
   last = { ...never, last_scan_at: "2026-12-28T10:01:00Z" };
   expect(await screen.findByText(/^Last scan: /, {}, { timeout: 8000 })).toBeInTheDocument();
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
@@ -116,14 +130,22 @@ it("says why a scan did not start and shows the real state", async () => {
 });
 
 it("shows a viewer the state and the last problem, without buttons", async () => {
-  const error = { code: "search_unavailable", message: "Google search is not answering." };
+  const error = {
+    code: "search_unavailable",
+    message: "Google search is not answering.",
+  };
   stubBackend({
     "GET /discovery": () =>
-      aState({ searches: 0, ranking: { ...never, last_run: aRun({ status: "failed", error }) } }),
+      aState({
+        searches: 0,
+        ranking: { ...never, last_run: aRun({ status: "failed", error }) },
+      }),
   });
   renderInOrganization(<DiscoveryControls kind="ranking" />, ["view_work"]);
 
-  expect(await screen.findByText(/stopped early. Google search is not answering/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/stopped early. Google search is not answering/),
+  ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "See the searches" })).toHaveAttribute(
     "href",
     expect.stringMatching(/\/settings\/searches$/),
@@ -147,9 +169,36 @@ it("can load the state again after a failure", async () => {
 });
 
 it("can start a fresh scan for searches inside subreddits alone", async () => {
-  const state = aState({ searches: 0, subreddit_searches: [{ subreddit: "saas", query: "q" }] });
+  const state = aState({
+    searches: 0,
+    subreddit_searches: [{ subreddit: "saas", query: "q" }],
+  });
   stubBackend({ "GET /discovery": () => state });
   renderInOrganization(<DiscoveryControls kind="fresh" />, researcher);
   expect(await screen.findByRole("button", { name: "Scan now" })).toBeEnabled();
   expect(screen.queryByText(/nothing to search for/)).not.toBeInTheDocument();
+});
+
+it("says what is missing when nothing can do the searches", async () => {
+  stubBackend({
+    "GET /discovery": () =>
+      aState({
+        ranking: { ...never, can_search: false },
+        fresh: { ...never, can_search: false },
+      }),
+  });
+  const { unmount } = renderInOrganization(<DiscoveryControls kind="fresh" />, [
+    ...researcher,
+    "manage_integrations",
+  ]);
+  expect(await screen.findByRole("link", { name: "Connect a research tool" })).toHaveAttribute(
+    "href",
+    `/organizations/${ORGANIZATION_ID}/integrations`,
+  );
+  expect(screen.getByRole("button", { name: "Scan now" })).toBeDisabled();
+  unmount();
+
+  renderInOrganization(<DiscoveryControls kind="ranking" />, researcher);
+  expect(await screen.findByText(/Rankings need Google search/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Scan now" })).toBeDisabled();
 });

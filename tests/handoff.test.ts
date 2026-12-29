@@ -132,12 +132,14 @@ describe("loading a finding", () => {
 });
 
 describe("articles started from a page", () => {
+  // Each run is created a minute after the one before, so "latest" is never a tie.
+  let minute = 0;
   const startRun = (db: Db, orgId: string, topic: string, source: object | null, status = "queued") =>
     db.withOrg(orgId, async (tx) => {
       const [r] = await tx.query<{ id: string }>(
         `insert into runs (org_id, topic, keyword, status, source, created_at)
-         values ($1, $2, 'kw', $3, $4::text::jsonb, clock_timestamp()) returning id`,
-        [orgId, topic, status, source ? JSON.stringify(source) : null],
+         values ($1, $2, 'kw', $3, $4::text::jsonb, now() + make_interval(mins => $5::int)) returning id`,
+        [orgId, topic, status, source ? JSON.stringify(source) : null, minute++],
       );
       return r.id;
     });

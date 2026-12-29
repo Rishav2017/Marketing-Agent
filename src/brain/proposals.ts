@@ -135,10 +135,13 @@ export async function listProposals(tx: Tx): Promise<Proposal[]> {
   return rows.map(toProposal);
 }
 
-/** Model cost of all agents of this org in the past 7 days: what the weekly budget is measured against. */
+/** Model cost of all agents and of the brain's chat for this org in the past 7 days: what the weekly budget is measured against. */
 export async function weeklySpend(tx: Tx): Promise<number> {
   const [row] = await tx.query<{ cost: number }>(
-    `select coalesce(sum(cost_usd), 0)::float8 as cost from node_runs where created_at > now() - interval '7 days'`,
+    `select (
+       (select coalesce(sum(cost_usd), 0) from node_runs where created_at > now() - interval '7 days') +
+       (select coalesce(sum(cost_usd), 0) from brain_messages where created_at > now() - interval '7 days')
+     )::float8 as cost`,
   );
   return row.cost;
 }

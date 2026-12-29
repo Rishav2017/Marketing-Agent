@@ -1,42 +1,74 @@
 import { signOut } from "@/app/actions";
 import { Icon } from "@/app/ui";
 import { requireSession } from "@/src/auth";
-import { isAdminEmail } from "@/src/research/admin";
+import { loadChat } from "@/src/brain/chat";
+import { capabilities } from "@/src/capabilities";
+import { getDeps } from "@/src/deps";
+import { ChatPanel } from "./chat-panel";
 import { NavLink } from "./nav-link";
+
+/** Where each agent's channel opens. An agent without an entry is listed by its title, unlinked. */
+const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" }> = {
+  "seo-audit": { label: "SEO", href: "/audits", icon: "globe" },
+  "seo-article": { label: "Articles", href: "/articles", match: ["/runs"], icon: "doc" },
+  "reddit-threads": { label: "Reddit", href: "/reddit", icon: "chat" },
+};
+const ORDER = Object.keys(CHANNELS);
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
+  const { todo, messages } = await getDeps().db.withOrg(session.orgId, async (tx) => {
+    const [{ n }] = await tx.query<{ n: number }>(
+      `select (select count(*) from brain_proposals where status = 'proposed')::int
+            + (select count(*) from runs where status = 'awaiting_approval')::int as n`,
+    );
+    return { todo: n, messages: await loadChat(tx) };
+  });
+  const channels = [...capabilities].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
+
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">markie</div>
-        <nav className="nav">
+        <div className="seg">
           <NavLink href="/">
-            <Icon name="chart" /> Dashboard
+            <Icon name="home" size={16} /> Home
           </NavLink>
+          <NavLink href="/analytics">
+            <Icon name="chart" size={16} /> Analytics
+          </NavLink>
+        </div>
+        <nav className="nav">
           <NavLink href="/brain">
-            <Icon name="check" /> Brain
+            <Icon name="list" /> To Do
+            {todo > 0 && <span className="badge">{todo}</span>}
           </NavLink>
-          <div className="nav-group">SEO agent</div>
-          <NavLink href="/articles" match={["/runs"]} sub>
-            <Icon name="doc" /> Articles
+          <NavLink href="/context" match={["/google", "/admin"]}>
+            <Icon name="folder" /> Context
           </NavLink>
-          <NavLink href="/audits" sub>
-            <Icon name="search" /> Site audits
+          <NavLink href="/library">
+            <Icon name="folder" /> Library
           </NavLink>
-          <div className="nav-group">Reddit agent</div>
-          <NavLink href="/reddit" sub>
-            <Icon name="search" /> Threads
-          </NavLink>
-          <div className="nav-group">Settings</div>
-          <NavLink href="/google" sub>
-            <Icon name="link" /> Google connection
-          </NavLink>
-          {isAdminEmail(session.email) && (
-            <NavLink href="/admin/research-tool" sub>
-              <Icon name="link" /> Research tool
-            </NavLink>
-          )}
+          <span className="nav-item locked" title="Coming soon">
+            <Icon name="calendar" /> Calendar <Icon name="lock" size={14} />
+          </span>
+          <span className="nav-item locked" title="Coming soon">
+            <Icon name="clock" /> Automations <Icon name="lock" size={14} />
+          </span>
+
+          <div className="nav-group">Channels</div>
+          {channels.map((c) => {
+            const channel = CHANNELS[c.id];
+            return channel ? (
+              <NavLink key={c.id} href={channel.href} match={channel.match}>
+                <Icon name={channel.icon} /> {channel.label}
+              </NavLink>
+            ) : (
+              <span key={c.id} className="nav-item">
+                <Icon name="doc" /> {c.title}
+              </span>
+            );
+          })}
         </nav>
         <form action={signOut} className="user">
           <span className="avatar">{session.email.slice(0, 1).toUpperCase()}</span>
@@ -49,6 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </form>
       </aside>
       <main className="content">{children}</main>
+      <ChatPanel initial={messages.map((m) => ({ id: m.id, role: m.role, content: m.content, proposalId: m.proposalId }))} />
     </div>
   );
 }

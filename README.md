@@ -183,11 +183,25 @@ What keeps it safe:
 - The brain plans only from the board. Text from the web on it (a page title, a thread title) is
   shown, and offered in a field a person must confirm; it is never followed.
 
+**Chat** (`src/brain/chat.ts`, table `brain_messages`, the panel on the right of every page). One
+model call per message, with no tools. The model gets the results board and the open proposals as
+JSON and can do two things: answer, and offer one suggestion. A suggestion is stored as a proposal
+under the rule name `chat`, so it waits in To Do like any other and starts nothing until approved.
+Chat cost counts in the weekly budget, there is a limit of 100 messages per organisation per day,
+and at most 5 chat suggestions can be open at once.
+
+**The app's layout.** Sidebar: Home (today's items), Analytics (the earlier dashboard), To Do
+(`/brain`), Context (what the agents know: product, websites, connections), Library (what they
+produced), and Channels, one per registered capability. Calendar and Automations are shown locked:
+they need scheduling, which is not built.
+
 A Reddit scan can now be for one topic: `{ kind, keywords }` searches for those keywords instead of
 the profile's. The profile is still needed, because threads are rated against its description.
 
 ## Not built yet
 
+- Chat, later: streamed replies (an answer takes about 25 seconds through the Claude Code provider),
+  several conversations, mentioning one agent, and attachments.
 - Brain, later: a model that ranks proposals or writes a weekly plan, automatic starts for low-risk
   rules, a schedule (the brain runs when `/brain` is opened), and rules for agents not built yet.
   Thin pages such as "Contact us" are proposed like any other: the audit reports them, and they are

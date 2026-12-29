@@ -15,7 +15,7 @@ export default async function ArticlesPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "SEO agent", href: "/" }, { label: "Articles" }]} title="Articles" sub={`${runs.length} ${runs.length === 1 ? "article" : "articles"}`}>
-        <Link className="button" href="/#new-article">
+        <Link className="button" href="/analytics#new-article">
           New article
         </Link>
       </PageHeader>

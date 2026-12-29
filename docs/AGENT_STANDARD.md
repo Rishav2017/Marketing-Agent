@@ -203,8 +203,11 @@ a Markie admin (`requireAdmin`) before any code path that writes there.
   change.
 - **Starting from the UI is still one action per agent.** The dispatcher is shared, but each agent
   has its own form, its own bad-input redirect and its own status page.
-- **The brain is rules only, and runs when its page is opened.** No model ranks the proposals, there
-  is no schedule, and nothing starts without a person's approval.
+- **The brain proposes by rules, and runs when Home, To Do or the chat is used.** The chat's model
+  can add a proposal but cannot start anything. There is no schedule, and nothing starts without a
+  person's approval.
+- **A channel needs one line in the layout.** The sidebar lists every registered capability, but
+  where its channel opens is a small map in `app/(app)/layout.tsx`.
 - **Event-driven agents are not covered.** Both existing agents start from a person's request. An
   agent triggered by a schedule or an inbound event will need a second way in besides
   `createAndStart(orgId, input)`.

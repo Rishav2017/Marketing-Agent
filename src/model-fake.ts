@@ -149,6 +149,22 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
           }),
           uncited: [],
         } satisfies ClaimVerdicts);
+      } else if (node === "chat") {
+        // The prompt is JSON. Answers from its counts; "suggest an article about X" offers one.
+        const sent = JSON.parse(userText) as { board_total: number; open_suggestions: unknown[]; message: string };
+        if (opts.scoreUnavailable) throw new Error("model unavailable");
+        const about = /suggest an article about (.+)/i.exec(sent.message)?.[1]?.trim();
+        const scan = /scan reddit for (.+)/i.exec(sent.message)?.[1]?.trim();
+        content = text({
+          reply: about || scan
+            ? "I added that to your To Do list. It starts when you approve it there."
+            : `The board holds ${sent.board_total} results and ${sent.open_suggestions.length} suggestions are waiting for you.`,
+          suggestion: about
+            ? { agent: "article", topic: about, keyword: about.toLowerCase(), domain: null, reason: "You asked for it." }
+            : scan
+              ? { agent: "reddit_scan", topic: null, keyword: sent.message.includes("NOKEYWORD") ? null : scan, domain: null, reason: "You asked for it." }
+              : null,
+        });
       } else if (node === "score") {
         // The prompt is JSON: { product, thread }. Rated from the title alone, so text
         // inside a thread cannot change the answer here either.

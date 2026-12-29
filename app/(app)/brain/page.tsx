@@ -29,7 +29,7 @@ const kind = (k: string) => KIND[k] ?? k.replace(/_/g, " ");
 function Suggestion({ p, blocked }: { p: Proposal; blocked: boolean }) {
   const value = (name: string) => (typeof p.input[name] === "string" ? (p.input[name] as string) : "");
   return (
-    <article className="card suggestion">
+    <article className="card suggestion" id={`s-${p.id}`}>
       <div className="chips">
         <span className="chip sub">Starts: {agent(p.capability)}</span>
         {p.depth > 0 && <span className="chip">Follows earlier brain work</span>}
@@ -37,19 +37,21 @@ function Suggestion({ p, blocked }: { p: Proposal; blocked: boolean }) {
       </div>
       <h3>{p.title}</h3>
       <p>{p.reason}</p>
-      <ul className="evidence">
-        {p.evidence.map((e) => (
-          <li key={e.id}>
-            <span className="chip">{kind(e.kind)}</span> <span className="muted">{e.subject}</span> · {e.summary}
-          </li>
-        ))}
-      </ul>
+      {p.evidence.length > 0 && (
+        <ul className="evidence">
+          {p.evidence.map((e) => (
+            <li key={e.id}>
+              <span className="chip">{kind(e.kind)}</span> <span className="muted">{e.subject}</span> · {e.summary}
+            </li>
+          ))}
+        </ul>
+      )}
       {p.lastError && <p className="error small">{p.lastError}</p>}
       <form action={approveBrainProposal.bind(null, p.id)} className="stack">
         {p.editable.map((f) => (
           <label key={f.name}>
             {f.label}
-            {f.fromWeb && <span className="muted"> (suggested from text on the web: check it before you approve)</span>}
+            {f.fromWeb && <span className="muted"> (a suggestion: check it before you approve)</span>}
             <input name={`edit.${f.name}`} defaultValue={value(f.name)} required maxLength={200} />
           </label>
         ))}
@@ -60,7 +62,7 @@ function Suggestion({ p, blocked }: { p: Proposal; blocked: boolean }) {
           <button type="submit" disabled={blocked}>
             Approve and start
           </button>
-          <button type="submit" className="secondary" formAction={dismissBrainProposal.bind(null, p.id)} formNoValidate>
+          <button type="submit" className="secondary" formAction={dismissBrainProposal.bind(null, p.id, "/brain")} formNoValidate>
             Dismiss
           </button>
         </div>
@@ -89,9 +91,9 @@ export default async function BrainPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Brain" }]}
-        title="Brain"
-        sub="Reads what every agent has produced and suggests the next action. Nothing starts until you approve it."
+        crumbs={[{ label: "To Do" }]}
+        title="To Do"
+        sub="The brain reads what every agent has produced and suggests the next action. Nothing starts until you approve it."
       />
       {error && <p className="card error">{ERRORS[error] ?? "Something went wrong."}</p>}
       {blocked && !error && <p className="card error">{ERRORS.budget}</p>}
@@ -111,7 +113,7 @@ export default async function BrainPage({ searchParams }: { searchParams: Promis
         {open.length === 0 ? (
           <p className="card empty">
             Nothing to suggest right now. Suggestions appear when an audit finds a thin page, a Reddit scan finds a strong
-            thread, an article is published, or a site has not been audited for 30 days.
+            thread, an article is published, a site has not been audited for 30 days, or you ask the brain for one in chat.
           </p>
         ) : (
           open.map((p) => <Suggestion key={p.id} p={p} blocked={blocked} />)

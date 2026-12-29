@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getRun, resumeHook } from "workflow/api";
 import { HookNotFoundError } from "workflow/errors";
 import { requireSession, supabaseServer } from "@/src/auth";
+import { clearChat, sendMessage, type ChatResult } from "@/src/brain/chat";
 import { approveProposal, dismissProposal } from "@/src/brain/proposals";
 import { capabilities, getCapability } from "@/src/capabilities";
 import { getDeps } from "@/src/deps";
@@ -61,15 +62,34 @@ export async function approveBrainProposal(proposalId: string, formData: FormDat
     if (name.startsWith("edit.") && typeof value === "string") edits[name.slice(5)] = value;
   }
   const decision = await approveProposal(getDeps(), capabilities, orgId, proposalId, edits, email);
-  revalidatePath("/brain");
+  revalidatePath("/", "layout");
   redirect(decision.ok ? decision.path : `/brain?error=${decision.reason}`);
 }
 
-export async function dismissBrainProposal(proposalId: string) {
+export async function dismissBrainProposal(proposalId: string, back: string = "/brain") {
   const { orgId, email } = await requireSession();
   if (UUID.test(proposalId)) await dismissProposal(getDeps().db, orgId, proposalId, email);
-  revalidatePath("/brain");
-  redirect("/brain");
+  revalidatePath("/", "layout");
+  // Only back to a page that lists suggestions.
+  redirect(back === "/" ? "/" : "/brain");
+}
+
+/** Chat with the brain. Returns the conversation; a suggestion it makes goes to the To Do list, never straight to an agent. */
+export async function sendBrainMessage(text: string): Promise<ChatResult> {
+  const { orgId, email } = await requireSession();
+  const deps = getDeps();
+  const result = await sendMessage(deps, capabilities, orgId, String(text ?? ""), email, {
+    now: new Date(),
+    freshScans: await deps.threadResearch.available(),
+  });
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function newBrainChat(): Promise<ChatResult> {
+  const { orgId } = await requireSession();
+  await clearChat(getDeps().db, orgId);
+  return { messages: [] };
 }
 
 const competitorsOf = (formData: FormData) =>
@@ -84,7 +104,7 @@ export async function startRun(formData: FormData) {
     "seo-article",
     // No source here: a form can never claim a run came from an audit.
     { topic: formData.get("topic"), keyword: formData.get("keyword"), competitors: competitorsOf(formData) },
-    "/?error=invalid-input",
+    "/analytics?error=invalid-input",
   );
 }
 

@@ -78,6 +78,7 @@ rules every agent must follow, and `pnpm new:agent <name>` to scaffold one.
 | `src/run-node.ts`, `src/budget.ts` | Budget gate, trace span and ledger row around every node. |
 | `src/db/client.ts` | Every query runs as the `markie_app` role with `app.org_id` set, so RLS always applies. |
 | `workflows/seo-audit.ts`, `src/audit/`, `src/tools/crawler.ts` | Site audit: crawl, checks, issue catalogue, health score. |
+| `src/handoffs/audit-to-article.ts`, `app/(app)/articles/new/` | The first connection between two agents: a thin-content audit finding starts an article run, after a person confirms the suggested topic and keyword. The run records where it came from in `runs.source`. |
 | `src/google/`, `app/connect/google/` | Google connection: OAuth, encrypted token storage, Search Console and Analytics clients. |
 | `supabase/migrations/` | Schema. Every table has `org_id` with RLS enabled and forced. |
 | `app/` | Login, run list, run page with the approve / reject form. `app/actions.ts` starts agents through the registry. |
@@ -103,6 +104,9 @@ Rules worth keeping:
 
 ## Not built yet
 
+- Rewriting a thin page. An article started from an audit finding is a new, separate article on the page's
+  topic; the page itself is unchanged, so the finding stays until the page gets more content.
+- Starting an article from other audit findings. Only thin content is eligible today.
 - "Edit and re-check" for a run that ended as `needs_human`; today the only way forward is a new run.
 - Known gap in the claim check: a figure spelled out in words ("ninety percent") has no digits, so the
   code pass does not see it. The model pass is the only backstop, and the draft prompt forbids the dodge.

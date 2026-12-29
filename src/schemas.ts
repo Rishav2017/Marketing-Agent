@@ -5,6 +5,15 @@ import { z } from "zod";
 const short = z.string().max(300);
 const medium = z.string().max(1500);
 
+/** What started a run, when it was not typed in by hand. Set by server code only. */
+export const RunSource = z.object({
+  kind: z.literal("audit_finding"),
+  auditId: z.guid(),
+  issueCode: z.string().min(1).max(60),
+  url: z.string().min(1).max(2000),
+});
+export type RunSource = z.infer<typeof RunSource>;
+
 export const RunInput = z.object({
   topic: z.string().min(3).max(200),
   keyword: z.string().min(2).max(100),
@@ -13,6 +22,7 @@ export const RunInput = z.object({
     .array(z.url({ protocol: /^https?$/ }).refine((u) => !u.includes(","), "one URL per entry"))
     .max(3)
     .default([]),
+  source: RunSource.optional(),
 });
 export type RunInput = z.infer<typeof RunInput>;
 

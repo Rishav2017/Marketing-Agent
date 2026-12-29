@@ -12,6 +12,9 @@ import { ApprovalDecision } from "@/src/schemas";
 import { stopAudit as stopAuditRun } from "@/src/audit/run";
 import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
+import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
+
+const UUID = /^[0-9a-f-]{36}$/i;
 
 export async function signIn(formData: FormData) {
   const supabase = await supabaseServer();
@@ -33,8 +36,7 @@ export async function signOut() {
  * capability's own schema, let it create its row and start its workflow, then
  * show its status page. Bad input goes back to the form it came from.
  */
-async function startCapability(id: string, raw: unknown, onInvalid: string): Promise<never> {
-  const { orgId } = await requireSession();
+async function startCapability(orgId: string, id: string, raw: unknown, onInvalid: string): Promise<never> {
   const capability = getCapability(id);
   const parsed = capability.inputSchema.safeParse(raw);
   if (!parsed.success) redirect(onInvalid);
@@ -42,17 +44,42 @@ async function startCapability(id: string, raw: unknown, onInvalid: string): Pro
   redirect(started.statusPath);
 }
 
+const competitorsOf = (formData: FormData) =>
+  String(formData.get("competitors") ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean);
+
 export async function startRun(formData: FormData) {
+  const { orgId } = await requireSession();
   await startCapability(
+    orgId,
+    "seo-article",
+    // No source here: a form can never claim a run came from an audit.
+    { topic: formData.get("topic"), keyword: formData.get("keyword"), competitors: competitorsOf(formData) },
+    "/?error=invalid-input",
+  );
+}
+
+/**
+ * Audit -> article handoff. The person confirms the topic and keyword; where the
+ * run came from is read from the finding itself, under RLS, not from the form.
+ */
+export async function startArticleFromFinding(findingId: string, formData: FormData) {
+  const { orgId } = await requireSession();
+  const finding = UUID.test(findingId)
+    ? await getDeps().db.withOrg(orgId, (tx) => loadFindingForArticle(tx, findingId))
+    : null;
+  if (!finding) redirect("/audits?error=finding-not-found");
+  await startCapability(
+    orgId,
     "seo-article",
     {
       topic: formData.get("topic"),
       keyword: formData.get("keyword"),
-      competitors: String(formData.get("competitors") ?? "")
-        .split(/[\s,]+/)
-        .filter(Boolean),
+      competitors: competitorsOf(formData),
+      source: sourceOf(finding),
     },
-    "/?error=invalid-input",
+    `/articles/new?finding=${findingId}&error=invalid-input`,
   );
 }
 
@@ -81,7 +108,8 @@ export async function respondToApproval(runId: string, approved: boolean, formDa
 }
 
 export async function startAudit(formData: FormData) {
-  await startCapability("seo-audit", { domain: String(formData.get("domain") ?? "") }, "/audits?error=invalid-domain");
+  const { orgId } = await requireSession();
+  await startCapability(orgId, "seo-audit", { domain: String(formData.get("domain") ?? "") }, "/audits?error=invalid-domain");
 }
 
 export async function stopAudit(auditId: string) {

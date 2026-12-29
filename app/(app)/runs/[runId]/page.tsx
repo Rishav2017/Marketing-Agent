@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { issue } from "@/src/audit/issues";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
-import type { Brief, ChecksReport, ClaimCheckReport, Draft, ResearchPayload, RunReport } from "@/src/schemas";
+import type { Brief, ChecksReport, ClaimCheckReport, Draft, ResearchPayload, RunReport, RunSource } from "@/src/schemas";
 import { respondToApproval } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { Markdown } from "@/app/markdown";
@@ -18,8 +20,14 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
   const { orgId } = await requireSession();
 
   const data = await getDeps().db.withOrg(orgId, async (tx) => {
-    const [run] = await tx.query<{ topic: string; keyword: string; status: string; halt_reason: string | null }>(
-      `select topic, keyword, status, halt_reason from runs where id = $1`,
+    const [run] = await tx.query<{
+      topic: string;
+      keyword: string;
+      status: string;
+      halt_reason: string | null;
+      source: RunSource | null;
+    }>(
+      `select topic, keyword, status, halt_reason, source from runs where id = $1`,
       [runId],
     );
     if (!run) return null;
@@ -75,6 +83,13 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
           </>
         }
       />
+
+      {run.source?.kind === "audit_finding" && (
+        <p className="muted">
+          Started from a <Link href={`/audits/${run.source.auditId}`}>site audit</Link> finding:{" "}
+          {issue(run.source.issueCode)?.title ?? run.source.issueCode} on {run.source.url}
+        </p>
+      )}
 
       {publication && (
         <p className="ok">

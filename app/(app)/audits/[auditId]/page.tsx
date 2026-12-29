@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { issue, THEMES, type Theme } from "@/src/audit/issues";
 import type { Severity } from "@/src/audit/schemas";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
+import { ARTICLE_ISSUES, articlesForPages, canRetry, canStartArticle } from "@/src/handoffs/audit-to-article";
 import { stopAudit } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { PageHeader, Stat, StatusPill } from "@/app/ui";
@@ -37,14 +39,23 @@ export default async function AuditPage({ params }: { params: Promise<{ auditId:
       [auditId],
     );
     if (!audit) return null;
-    const findings = await tx.query<{ issue_code: string; severity: Severity; url: string | null; detail: string }>(
-      `select issue_code, severity, url, detail from audit_findings where audit_id = $1 order by url`,
-      [auditId],
-    );
-    return { audit, findings };
+    const findings = await tx.query<{
+      id: string;
+      issue_code: string;
+      severity: Severity;
+      url: string | null;
+      detail: string;
+    }>(`select id, issue_code, severity, url, detail from audit_findings where audit_id = $1 order by url`, [auditId]);
+    // Articles already started from these pages, so a finding shows its article instead of a second button.
+    const articles = new Map<string, Awaited<ReturnType<typeof articlesForPages>>>();
+    for (const code of ARTICLE_ISSUES) {
+      const urls = findings.filter((f) => f.issue_code === code && f.url).map((f) => f.url!);
+      articles.set(code, await articlesForPages(tx, code, urls));
+    }
+    return { audit, findings, articles };
   });
   if (!data) notFound();
-  const { audit, findings } = data;
+  const { audit, findings, articles } = data;
 
   const byIssue = new Map<string, typeof findings>();
   for (const f of findings) byIssue.set(f.issue_code, [...(byIssue.get(f.issue_code) ?? []), f]);
@@ -123,12 +134,30 @@ export default async function AuditPage({ params }: { params: Promise<{ auditId:
                       </p>
                       {pages.length > 0 && (
                         <ul className="urls">
-                          {pages.slice(0, SHOWN_URLS).map((r, i) => (
-                            <li key={i}>
-                              {r.url}
-                              {r.detail && <span className="muted"> · {r.detail}</span>}
-                            </li>
-                          ))}
+                          {pages.slice(0, SHOWN_URLS).map((r, i) => {
+                            const article = articles.get(code)?.get(r.url!);
+                            return (
+                              <li key={i}>
+                                {r.url}
+                                {r.detail && <span className="muted"> · {r.detail}</span>}
+                                {article && (
+                                  <>
+                                    {" · "}
+                                    <Link href={`/runs/${article.runId}`}>Article: {article.topic}</Link>{" "}
+                                    <StatusPill status={article.status} />
+                                  </>
+                                )}
+                                {canStartArticle(code) && (!article || canRetry(article.status)) && (
+                                  <>
+                                    {" · "}
+                                    <Link href={`/articles/new?finding=${r.id}`}>
+                                      {article ? "Try another article" : "Write an article on this topic"}
+                                    </Link>
+                                  </>
+                                )}
+                              </li>
+                            );
+                          })}
                           {pages.length > SHOWN_URLS && <li className="muted">and {pages.length - SHOWN_URLS} more</li>}
                         </ul>
                       )}

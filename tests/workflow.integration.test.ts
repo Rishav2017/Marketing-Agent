@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { resumeHook, start } from "workflow/api";
 import { setDeps } from "@/src/deps";
 import { approvalToken } from "@/src/nodes/approval";
+import { seoArticle } from "@/src/capabilities/seo-article";
 import { seoArticleWorkflow } from "@/workflows/seo-article";
 import { createRun, createTestDeps, ORG } from "./helpers";
 
@@ -185,5 +186,54 @@ describe("seo audit workflow", () => {
       tx.query<{ status: string; health_score: number }>(`select status, health_score from audits where id = $1`, [auditId]),
     );
     expect(audit).toEqual({ status: "completed", health_score: result.healthScore });
+  });
+});
+
+describe("starting through the capability", () => {
+  it("creates the run, records where it came from, and the workflow reaches approval", async () => {
+    const t = await createTestDeps();
+    setDeps(t.deps);
+    const source = {
+      kind: "audit_finding" as const,
+      auditId: "11111111-1111-4111-8111-111111111111",
+      issueCode: "thin-content",
+      url: "https://example.com/thin",
+    };
+    const started = await seoArticle.createAndStart(ORG, {
+      topic: "How to write a content brief",
+      keyword: "content brief",
+      competitors: [],
+      source,
+    });
+    expect(started.statusPath).toBe(`/runs/${started.id}`);
+
+    const read = async () =>
+      (
+        await t.db.withOrg(ORG, (tx) =>
+          tx.query<{ status: string; source: unknown; workflow_run_id: string | null }>(
+            `select status, source, workflow_run_id from runs where id = $1`,
+            [started.id],
+          ),
+        )
+      )[0];
+    await expect.poll(async () => (await read()).status, { timeout: 30_000 }).toBe("awaiting_approval");
+    const row = await read();
+    expect(row.source).toEqual(source);
+    expect(row.workflow_run_id).toBeTruthy();
+
+    await resumeHook(approvalToken(started.id), { approved: false, decidedBy: "e@example.com", comment: "" });
+    await expect.poll(async () => (await read()).status, { timeout: 30_000 }).toBe("rejected");
+  });
+
+  it("a run started by hand has no source", async () => {
+    const t = await createTestDeps();
+    setDeps(t.deps);
+    const started = await seoArticle.createAndStart(ORG, { topic: "How to write a content brief", keyword: "content brief", competitors: [] });
+    const [row] = await t.db.withOrg(ORG, (tx) => tx.query<{ source: unknown }>(`select source from runs where id = $1`, [started.id]));
+    expect(row.source).toBeNull();
+    await expect
+      .poll(async () => (await t.db.withOrg(ORG, (tx) => tx.query<{ status: string }>(`select status from runs where id = $1`, [started.id])))[0].status, { timeout: 30_000 })
+      .toBe("awaiting_approval");
+    await resumeHook(approvalToken(started.id), { approved: false, decidedBy: "e@example.com", comment: "" });
   });
 });

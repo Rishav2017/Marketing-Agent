@@ -22,8 +22,15 @@ export const seoArticle = defineCapability<RunInput>({
     const { db } = getDeps();
     const [run] = await db.withOrg(orgId, (tx) =>
       tx.query<{ id: string }>(
-        `insert into runs (org_id, topic, keyword, competitors) values ($1, $2, $3, $4::text::jsonb) returning id`,
-        [orgId, input.topic, input.keyword, JSON.stringify(input.competitors)],
+        `insert into runs (org_id, topic, keyword, competitors, source)
+         values ($1, $2, $3, $4::text::jsonb, $5::text::jsonb) returning id`,
+        [
+          orgId,
+          input.topic,
+          input.keyword,
+          JSON.stringify(input.competitors),
+          input.source ? JSON.stringify(input.source) : null,
+        ],
       ),
     );
 

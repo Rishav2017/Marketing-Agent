@@ -1,0 +1,43 @@
+{
+  "name": "markie",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run && vitest run -c vitest.integration.config.ts",
+    "seed:user": "node --env-file=.env.local scripts/seed-user.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.129",
+    "@ai-sdk/otel": "^1.0.212",
+    "@ai-sdk/provider": "4.0.43",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-trace-node": "^2.12.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.121.0",
+    "@vercel/otel": "^2.3.0",
+    "ai": "^7.1.21",
+    "next": "16.5.3",
+    "postgres": "^4.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "workflow": "^5.13.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@workflow/vitest": "^5.0.28",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@10.33.0"
+}

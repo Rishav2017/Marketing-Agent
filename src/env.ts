@@ -1,0 +1,84 @@
+import { z } from "zod";
+
+const Env = z.object({
+  DATABASE_URL: z.string().min(1),
+  SUPABASE_URL: z.url(),
+  SUPABASE_ANON_KEY: z.string().min(1),
+
+  // "anthropic" calls the API with ANTHROPIC_API_KEY. "claudecode" shells out
+  // to `claude -p`, using this machine's Claude Code login. "fake" is a
+  // scripted model so the whole pipeline can run without either.
+  MARKIE_MODEL_PROVIDER: z
+    .preprocess((v) => (typeof v === "string" ? v.toLowerCase() : v), z.enum(["anthropic", "claudecode", "fake"]))
+    .default("anthropic"),
+  // For "claudecode", leave unset to use the CLI's default model.
+  MARKIE_MODEL_ID: z.string().optional(),
+  MARKIE_CLAUDE_CODE_BIN: z.string().default("claude"),
+  ANTHROPIC_API_KEY: z.string().optional(),
+
+  // Research and site-crawl data: "stub" is fake data; "dataforseo" calls the real API.
+  MARKIE_RESEARCH_PROVIDER: z
+    .preprocess((v) => (typeof v === "string" ? v.toLowerCase() : v), z.enum(["stub", "dataforseo"]))
+    .default("stub"),
+  DATAFORSEO_LOGIN: z.string().optional(),
+  DATAFORSEO_PASSWORD: z.string().optional(),
+  // Use https://sandbox.dataforseo.com for free dummy responses.
+  DATAFORSEO_BASE_URL: z.url().default("https://api.dataforseo.com"),
+  // Search market for SERP and keyword numbers. 2840 = United States.
+  MARKIE_SEO_LOCATION_CODE: z.coerce.number().int().positive().default(2840),
+  MARKIE_SEO_LANGUAGE_CODE: z.string().default("en"),
+
+  // Google connection (Search Console + Analytics). All three are needed to enable it.
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  // 32 random bytes, base64. Encrypts stored Google refresh tokens.
+  MARKIE_ENCRYPTION_KEY: z.string().optional(),
+  // Public address of this app; the Google redirect URL is built from it.
+  MARKIE_APP_URL: z.url().default("http://localhost:3000"),
+
+  // Most pages one site audit may crawl.
+  MARKIE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).max(5000).default(100),
+
+  // Per-run budget. Prices are USD per million tokens for the configured model.
+  MARKIE_MAX_MODEL_STEPS: z.coerce.number().int().positive().default(20),
+  MARKIE_MAX_COST_USD: z.coerce.number().positive().default(2),
+  MARKIE_RESEARCH_MAX_STEPS: z.coerce.number().int().min(2).default(8),
+  MARKIE_PRICE_INPUT_PER_MTOK: z.coerce.number().nonnegative().default(3),
+  MARKIE_PRICE_OUTPUT_PER_MTOK: z.coerce.number().nonnegative().default(15),
+
+  MARKIE_STUB_CMS_DIR: z.string().default(".stub-cms"),
+});
+export type Env = z.infer<typeof Env>;
+
+let cached: Env | undefined;
+
+export function env(): Env {
+  if (!cached) {
+    const parsed = Env.safeParse(process.env);
+    if (!parsed.success) {
+      // Report which variables are wrong, never their values.
+      const names = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+      throw new Error(`Invalid or missing environment variables: ${names}`);
+    }
+    if (parsed.data.MARKIE_MODEL_PROVIDER === "anthropic" && !parsed.data.ANTHROPIC_API_KEY) {
+      throw new Error("ANTHROPIC_API_KEY is required when MARKIE_MODEL_PROVIDER=anthropic");
+    }
+    if (
+      parsed.data.MARKIE_RESEARCH_PROVIDER === "dataforseo" &&
+      !(parsed.data.DATAFORSEO_LOGIN && parsed.data.DATAFORSEO_PASSWORD)
+    ) {
+      throw new Error("DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are required when MARKIE_RESEARCH_PROVIDER=dataforseo");
+    }
+    cached = parsed.data;
+  }
+  return cached;
+}
+
+const SECRET_NAME = /(KEY|SECRET|TOKEN|PASSWORD|DATABASE_URL)/i;
+
+/** Safe-to-log view of a config object: secret-looking keys are masked. */
+export function redact(config: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(config).map(([k, v]) => [k, SECRET_NAME.test(k) && v ? "[redacted]" : v]),
+  );
+}

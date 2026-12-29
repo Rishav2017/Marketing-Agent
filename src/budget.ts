@@ -1,0 +1,47 @@
+import type { Tx } from "./db/client";
+import type { NodeUsage } from "./schemas";
+
+export type Prices = { inputPerMTok: number; outputPerMTok: number };
+export type Limits = { maxModelSteps: number; maxCostUsd: number; researchMaxSteps: number };
+export type Spent = { modelSteps: number; costUsd: number };
+
+export function costUsd(usage: Pick<NodeUsage, "inputTokens" | "outputTokens">, prices: Prices) {
+  return (
+    (usage.inputTokens * prices.inputPerMTok + usage.outputTokens * prices.outputPerMTok) / 1e6
+  );
+}
+
+export async function spentSoFar(tx: Tx, runId: string): Promise<Spent> {
+  const [row] = await tx.query<{ steps: number; cost: number }>(
+    `select coalesce(sum(model_steps), 0)::int as steps,
+            coalesce(sum(cost_usd), 0)::float8 as cost
+       from node_runs where run_id = $1`,
+    [runId],
+  );
+  return { modelSteps: row.steps, costUsd: row.cost };
+}
+
+export function remaining(limits: Limits, spent: Spent) {
+  return {
+    modelSteps: limits.maxModelSteps - spent.modelSteps,
+    costUsd: limits.maxCostUsd - spent.costUsd,
+  };
+}
+
+export function isExhausted(limits: Limits, spent: Spent) {
+  const left = remaining(limits, spent);
+  return left.modelSteps <= 0 || left.costUsd <= 0;
+}
+
+/**
+ * Thrown by a node to stop the whole run on purpose (budget hit, research
+ * could not finish). Carries the usage already incurred so it is still charged.
+ */
+export class NodeHalt extends Error {
+  constructor(
+    public reason: string,
+    public usage: NodeUsage,
+  ) {
+    super(`run halted: ${reason}`);
+  }
+}

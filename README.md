@@ -147,8 +147,8 @@ with no Google position.
 
 ## Not built yet
 
-- The research tool has been tested against a stand-in server only. The real Dialog sign-in and a real
-  search have not been run: that needs an admin with a Dialog account to click "Sign in".
+- Dialog's search returns titles without post text, so new threads are rated from the title alone.
+  A scan rates 30 threads in no particular order, and a real new-threads scan found 91.
 - Reddit agent, later stages: a product fact sheet, drafting replies from pasted thread text, the claim
   check and approval for replies, and posting by hand. Stage 1 only finds and scores threads.
 - Dates for ranking scans: the Google search provider rejected every date filter tried (`search_param`

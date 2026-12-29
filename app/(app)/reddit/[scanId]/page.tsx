@@ -1,48 +1,43 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
-import type { DimensionScore } from "@/src/reddit/scoring";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { ago, PageHeader, Stat, StatusPill } from "@/app/ui";
+import { FAIR, STRONG, THREAD_COLUMNS, ThreadCard, tierOf, type ThreadRow, type Tier } from "../thread-card";
 
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
-const LABELS: Record<string, string> = {
-  buyer_intent: "Buyer intent",
-  product_relevance: "Product relevance",
-  problem_alignment: "Problem fit",
-  search_visibility: "Google visibility",
-  audience_fit: "Audience fit",
-  recency: "Recency",
-};
 const STOPPED: Record<string, string> = {
   budget_exceeded: "Rating stopped at this scan's budget.",
-  model_unavailable: "Rating stopped because the AI model could not be reached. Run another scan to rate the rest; threads already rated are not asked about again.",
+  model_unavailable:
+    "Rating stopped because the AI model could not be reached. Run another scan to rate the rest; threads already rated are not asked about again.",
 };
 
-type Thread = {
-  id: string;
-  url: string;
-  subreddit: string | null;
-  title: string;
-  snippet: string;
-  google_position: number | null;
-  posted_at: Date | null;
-  rated: boolean;
-  score: number | null;
-  is_opportunity: boolean | null;
-  intent_type: string | null;
-  intent_level: string | null;
-  reason: string | null;
-  breakdown: DimensionScore[] | null;
-};
+type Show = "best" | "weak" | "off" | "unrated" | "all";
+const SHOWS: { key: Show; label: string; tiers: Tier[] }[] = [
+  { key: "best", label: "Best", tiers: ["strong", "fair"] },
+  { key: "weak", label: "Weak matches", tiers: ["weak"] },
+  { key: "off", label: "Off topic", tiers: ["off"] },
+  { key: "unrated", label: "Not rated", tiers: ["unrated"] },
+  { key: "all", label: "All", tiers: ["strong", "fair", "weak", "off", "unrated"] },
+];
 
-export default async function RedditScanPage({ params }: { params: Promise<{ scanId: string }> }) {
+export default async function RedditScanPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ scanId: string }>;
+  searchParams: Promise<{ show?: string; sort?: string }>;
+}) {
   const { scanId } = await params;
   if (!UUID.test(scanId)) notFound();
   const { orgId } = await requireSession();
+  const query = await searchParams;
+  const show = SHOWS.find((s) => s.key === query.show) ?? SHOWS[0];
+  const newest = query.sort === "newest";
 
   const data = await getDeps().db.withOrg(orgId, async (tx) => {
     const [scan] = await tx.query<{
@@ -50,23 +45,16 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
       kind: string;
       searches: { query: string }[];
       searches_failed: number;
-      threads_found: number;
-      threads_not_rated: number;
       stopped_early: string | null;
       error: string | null;
       created_at: Date;
-    }>(
-      `select status, kind, searches, searches_failed, threads_found, threads_not_rated, stopped_early, error, created_at
-         from reddit_scans where id = $1`,
-      [scanId],
-    );
+    }>(`select status, kind, searches, searches_failed, stopped_early, error, created_at from reddit_scans where id = $1`, [scanId]);
     if (!scan) return null;
-    const threads = await tx.query<Thread>(
-      `select t.id, t.url, t.subreddit, t.title, t.snippet, t.google_position, t.posted_at, (t.assessment is not null) as rated,
-              t.score, t.is_opportunity, t.intent_type, t.intent_level, t.reason, t.breakdown
+    const threads = await tx.query<ThreadRow>(
+      `select ${THREAD_COLUMNS}
          from reddit_threads t
         where exists (select 1 from reddit_findings f where f.scan_id = $1 and f.thread_id = t.id)
-        order by t.is_opportunity desc nulls last, t.score desc nulls last, t.title`,
+        order by t.is_opportunity desc nulls last, t.score desc nulls last, t.posted_at desc nulls last, t.title`,
       [scanId],
     );
     return { scan, threads };
@@ -75,40 +63,55 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
   const { scan, threads } = data;
 
   const working = ["queued", "searching", "scoring"].includes(scan.status);
-  const done = scan.status === "completed";
-  const opportunities = threads.filter((t) => t.is_opportunity);
-  const others = threads.filter((t) => t.rated && !t.is_opportunity);
-  const rated = threads.filter((t) => t.rated).length;
+  const fresh = scan.kind === "fresh";
+  const count = (tiers: Tier[]) => threads.filter((t) => tiers.includes(tierOf(t))).length;
+  const rated = threads.length - count(["unrated"]);
+  const shown = threads.filter((t) => show.tiers.includes(tierOf(t)));
+  if (newest) shown.sort((a, b) => new Date(b.posted_at ?? 0).getTime() - new Date(a.posted_at ?? 0).getTime());
+  const href = (next: { show?: string; sort?: string }) => {
+    const p = new URLSearchParams();
+    const s = next.show ?? show.key;
+    const o = next.sort ?? (newest ? "newest" : "score");
+    if (s !== "best") p.set("show", s);
+    if (o !== "score") p.set("sort", o);
+    return `/reddit/${scanId}${p.size ? `?${p}` : ""}`;
+  };
 
   return (
     <>
       <AutoRefresh active={working} />
       <PageHeader
-        crumbs={[{ label: "Reddit agent", href: "/reddit" }, { label: "Threads", href: "/reddit" }, { label: "Scan" }]}
-        title={scan.kind === "fresh" ? "New threads (past week)" : "Ranking threads"}
+        crumbs={[{ label: "Reddit agent", href: "/reddit" }, { label: "Threads", href: "/reddit" }, { label: fresh ? "New threads" : "Ranking threads" }]}
+        title={fresh ? "New threads from the past week" : "Threads ranking on Google"}
         status={<StatusPill status={scan.status} />}
-        sub={`Started ${ago(scan.created_at)} · ${scan.searches.length} searches`}
+        sub={`Started ${ago(scan.created_at)} · ${scan.searches.length} searches · ${fresh ? "found by the research tool" : "found on Google"}`}
       />
 
       {working && (
-        <p className="card muted">
-          {scan.status === "scoring"
-            ? `Rating threads: ${rated} of ${threads.length} so far.`
-            : scan.kind === "fresh"
-              ? "Asking the research tool for recent threads."
-              : "Searching Google. Each search can take up to a minute."}{" "}
-          This page updates on its own.
-        </p>
+        <section className="card">
+          <strong>
+            {scan.status === "scoring"
+              ? `Rating threads: ${rated} of ${threads.length}`
+              : fresh
+                ? "Asking the research tool for recent threads…"
+                : "Searching Google… each search can take up to a minute."}
+          </strong>
+          <p className="muted small">This page updates on its own. Rated threads appear below as they come in.</p>
+          <div className="progress">
+            <span style={{ width: scan.status === "scoring" && threads.length ? `${Math.round((rated / threads.length) * 100)}%` : "6%" }} />
+          </div>
+        </section>
       )}
-      {scan.status === "failed" && <p className="error">The scan failed: {scan.error ?? "unknown error"}</p>}
+      {scan.status === "failed" && <p className="card error">This scan did not finish: {scan.error ?? "unknown error"}</p>}
 
-      {done && (
+      {scan.status !== "failed" && threads.length > 0 && (
         <>
           <div className="stats">
-            <Stat label="Opportunities" hint="Threads worth a reply" value={opportunities.length} />
-            <Stat label="Threads found" hint="Reddit threads in the results" value={threads.length} />
-            <Stat label="Not rated" hint="Over the limit, or the rating failed" value={scan.threads_not_rated} tone="wait" />
+            <Stat label="Strong" hint={`Score ${STRONG} or more: worth a reply`} value={<span className="ok">{count(["strong"])}</span>} />
+            <Stat label="Fair" hint={`Score ${FAIR} to ${STRONG - 1}: worth a look`} value={count(["fair"])} />
+            <Stat label="Threads found" hint={`${rated} rated by the AI`} value={threads.length} />
           </div>
+
           {scan.stopped_early && <p className="card warn">{STOPPED[scan.stopped_early] ?? `Rating stopped early: ${scan.stopped_early}.`}</p>}
           {scan.searches_failed > 0 && (
             <p className="card warn">
@@ -116,77 +119,51 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
             </p>
           )}
 
-          <section className="card">
-            <h2>Opportunities</h2>
-            <p className="muted small">
-              Best first. The ratings come from an AI reading the title and search snippet only; the score is computed
-              from them by fixed rules. Titles and snippets are text from Reddit. Open a thread and read it before you
-              decide to reply. Nothing is posted from here.
-            </p>
-            {opportunities.length === 0 ? (
-              <p className="muted">No thread in this scan was rated as an opportunity.</p>
-            ) : (
-              opportunities.map((t) => (
-                <details key={t.id} className="issue">
-                  <summary>
-                    <strong>{t.score}</strong> · {t.title}
-                    <span className="muted small">
-                      {" "}
-                      · {t.subreddit ? `r/${t.subreddit}` : "Reddit"} · {t.intent_level} intent
-                      {t.google_position ? ` · Google position ${t.google_position}` : ""}
-                      {t.posted_at ? ` · posted ${ago(t.posted_at)}` : ""}
-                    </span>
-                  </summary>
-                  {t.snippet && <p className="small">{t.snippet}</p>}
-                  <p className="small">
-                    <strong>Why:</strong> {t.reason} <span className="muted">({t.intent_type?.replaceAll("_", " ")})</span>
-                  </p>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Dimension</th>
-                        <th>Rating</th>
-                        <th>Weight</th>
-                        <th>Points</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(t.breakdown ?? []).map((b) => (
-                        <tr key={b.dimension}>
-                          <td>{LABELS[b.dimension] ?? b.dimension}</td>
-                          <td>{b.rating ?? <span className="muted">unknown</span>}</td>
-                          <td>{b.weight}</td>
-                          <td>{b.contribution}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="small">
-                    <a href={t.url} target="_blank" rel="noreferrer noopener">
-                      Open on Reddit
-                    </a>
-                  </p>
-                </details>
-              ))
-            )}
-          </section>
+          <div className="toolbar">
+            <nav className="tabs" aria-label="Which threads to show">
+              {SHOWS.map((s) => (
+                <Link key={s.key} href={href({ show: s.key })} className={`tab${s.key === show.key ? " active" : ""}`} aria-current={s.key === show.key ? "page" : undefined}>
+                  {s.label} <span className="count">{count(s.tiers)}</span>
+                </Link>
+              ))}
+            </nav>
+            <nav className="tabs" aria-label="Order">
+              <span className="muted small">Sort by</span>
+              <Link href={href({ sort: "score" })} className={`tab${newest ? "" : " active"}`}>
+                Score
+              </Link>
+              <Link href={href({ sort: "newest" })} className={`tab${newest ? " active" : ""}`}>
+                Newest
+              </Link>
+            </nav>
+          </div>
 
-          {others.length > 0 && (
-            <section className="card">
-              <h2>Not opportunities</h2>
-              <ul className="urls">
-                {others.map((t) => (
-                  <li key={t.id}>
-                    <a href={t.url} target="_blank" rel="noreferrer noopener">
-                      {t.title}
-                    </a>{" "}
-                    <span className="muted">· {t.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {shown.length === 0 ? (
+            <p className="card empty">
+              {show.key === "best"
+                ? working
+                  ? "No strong or fair thread yet."
+                  : "No thread in this scan scored 40 or more. Look under “Weak matches”, or adjust your keywords."
+                : "Nothing here."}
+            </p>
+          ) : (
+            <div className="threads">
+              {shown.map((t) => (
+                <ThreadCard key={t.id} thread={t} />
+              ))}
+            </div>
           )}
+
+          <p className="muted small">
+            The AI rates each thread from its title{fresh ? "" : " and search snippet"} only, and fixed rules turn the
+            ratings into the score. Titles and snippets are text from Reddit. Read a thread before you decide to
+            reply. Nothing is posted from here.
+          </p>
         </>
+      )}
+
+      {scan.status === "completed" && threads.length === 0 && (
+        <p className="card empty">This scan found no Reddit threads. Try broader keywords.</p>
       )}
     </>
   );

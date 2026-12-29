@@ -1,0 +1,41 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  /* Keeps what gets keyboard focus from hiding under the app's top bar. */
+  html:has([data-top-bar]) {
+    scroll-padding-top: 4rem;
+  }
+
+  body {
+    /* Lets dialog backdrops cover the page in iOS 26 Safari. */
+    position: relative;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+    }
+  }
+}

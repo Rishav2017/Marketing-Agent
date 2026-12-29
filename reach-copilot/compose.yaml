@@ -1,0 +1,35 @@
+# Local development services. The database password is for this machine only.
+name: reach-copilot
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    command: ["postgres", "-c", "max_connections=300"]  # many test runs at once
+    environment:
+      POSTGRES_USER: reach
+      POSTGRES_PASSWORD: reach
+      POSTGRES_DB: reach
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U reach -d reach"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:8-alpine
+    # Keep queued jobs across restarts, and never drop them to save memory.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--databases", "128"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  db-data:
+  redis-data:

@@ -1,0 +1,27 @@
+# The plan of new organizations. Few drafts, so that a test can really use them all up.
+default = "starter"
+
+[plans.starter]
+name = "Starter"
+[plans.starter.prices]
+default = { currency = "USD", per_month = 29 }
+[plans.starter.limits]
+members = 3
+searches = 2_000
+ai_analyses = 2_000
+drafts = 4
+visibility_checks = 500
+knowledge_bytes = 200_000_000
+
+# The plan of the demo organization, which has more people than the other one allows.
+[plans.growth]
+name = "Growth"
+[plans.growth.prices]
+default = { currency = "USD", per_month = 99 }
+[plans.growth.limits]
+members = 15
+searches = 10_000
+ai_analyses = 10_000
+drafts = 1_000
+visibility_checks = 2_000
+knowledge_bytes = 500_000_000

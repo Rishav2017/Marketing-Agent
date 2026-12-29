@@ -1,0 +1,181 @@
+# Runs all of Reach Copilot on one server. docs/deployment.md explains every step.
+# Reads .env (this server) and app.env (the app's settings), both in this folder.
+name: ${COMPOSE_PROJECT_NAME:-reach-production}
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+# Nothing here needs special rights or writes outside /tmp.
+x-locked-down: &locked-down
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-backend: &backend
+  <<: [*service, *locked-down]
+  image: reach-copilot:${REACH_VERSION:?set REACH_VERSION in .env}
+  pull_policy: never # deploy/build.sh makes it; never take a stranger's image of the same name
+  env_file: &app-settings
+    - path: app.env
+      format: raw # passwords may contain $
+  environment: &app-environment
+    REACH_ENVIRONMENT: production
+    REACH_WEB_URL: https://${REACH_HOST:?set REACH_HOST in .env}${REACH_PORT_IN_URL:-}
+    REACH_DATABASE_URL: postgresql://reach_web:${DB_APP_PASSWORD:?set DB_APP_PASSWORD in .env}@db:5432/reach
+    REACH_REDIS_URL: redis://redis:6379/0
+    # The network that only Next.js and the backend share. Caddy, which clients connect to, is
+    # not on it and must not be listed.
+    REACH_TRUSTED_PROXIES: 10.214.1.0/24
+  depends_on: &data-services
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  # The only service that the internet reaches. Gets and renews the TLS certificate itself.
+  proxy:
+    <<: *service
+    image: caddy:2-alpine
+    environment:
+      REACH_HOST: ${REACH_HOST}
+    # Only IPv4. Docker would hide the address of an IPv6 client, so all would share one limit.
+    ports:
+      - "0.0.0.0:${REACH_HTTP_PORT:-80}:80"
+      - "0.0.0.0:${REACH_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+    networks: [edge]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      frontend: { condition: service_healthy }
+
+  frontend:
+    <<: [*service, *locked-down]
+    image: reach-copilot-frontend:${REACH_VERSION}
+    pull_policy: never
+    environment:
+      REACH_BACKEND_URL: http://web:8000
+    networks: [edge, app]
+    mem_limit: 512m
+    depends_on:
+      web: { condition: service_healthy }
+
+  web:
+    <<: *backend
+    networks: [app, data, outside]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 30s
+
+  # Reads customers' websites and files. Starts as root only to shut itself off from private
+  # networks, then gives up every right before the worker runs.
+  worker:
+    <<: *backend
+    command:
+      - block-private-networks
+      - dramatiq
+      - --skip-logging
+      - reach_copilot.jobs.worker:setup
+      - --processes=1
+      - --threads=4
+      - --worker-shutdown-timeout=50000
+    user: "0:0"
+    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP]
+    environment:
+      <<: *app-environment
+      # Postgres and Redis. The worker can reach no other private address.
+      ALLOWED_PRIVATE_SERVICES: 10.214.2.0/24:5432,10.214.2.0/24:6379
+    # Public name servers, because the server's own is often at a private address.
+    dns: ["${DNS_SERVER_1:-1.1.1.1}", "${DNS_SERVER_2:-9.9.9.9}"]
+    networks: [data, outside]
+    # Files are read in processes of at most 768 MB and 90 seconds, two at once.
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 200
+    stop_grace_period: 1m
+    healthcheck: { disable: true }
+
+  scheduler:
+    <<: *backend
+    command: ["python", "-m", "reach_copilot.jobs.scheduler"]
+    networks: [data, outside]
+    mem_limit: 256m
+    healthcheck: { disable: true }
+
+  # Run by hand before each new version: docker compose run --rm migrate
+  migrate:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *app-environment
+      REACH_DATABASE_URL: postgresql://reach_owner:${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD in .env}@db:5432/reach
+    networks: [data]
+    healthcheck: { disable: true }
+
+  db:
+    <<: *service
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?set DB_ADMIN_PASSWORD in .env}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Runs once, when the volume is empty.
+      - ./create-database.sh:/docker-entrypoint-initdb.d/create-database.sh:ro
+    networks: [data]
+    mem_limit: 1g
+    shm_size: 128m
+    stop_grace_period: 1m
+    healthcheck:
+      # Over the network, because the first start uses a temporary server without it.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "reach"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  redis:
+    <<: *service
+    image: redis:8-alpine
+    # Keep queued jobs across restarts, and never drop them to save memory.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    networks: [data]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  edge: {}
+  # "internal" networks have no way out to the internet and none in.
+  app:
+    internal: true
+    ipam: { config: [{ subnet: 10.214.1.0/24 }] }
+  data:
+    internal: true
+    ipam: { config: [{ subnet: 10.214.2.0/24 }] }
+  # For calling Google search, AI, email and customers' websites.
+  outside: {}
+
+volumes:
+  proxy-data:
+  db-data:
+  redis-data:

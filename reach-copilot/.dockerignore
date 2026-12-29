@@ -1,0 +1,11 @@
+# Nothing enters the image unless listed here, so secrets, tests and worktrees stay out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!alembic.ini
+!src
+!migrations
+!deploy/block-private-networks
+**/__pycache__
+**/.env*

@@ -64,7 +64,8 @@ def service_states(settings: Settings) -> dict[Service, State]:
     # In the order of email.build_email_sender: a folder for emails comes before a real service.
     sends_email = bool(settings.smtp_host) and settings.email_folder is None
     connected = {
-        Service.AI: settings.llm_provider != "fake",
+        Service.AI: settings.llm_provider != "fake"
+        and (settings.llm_provider != "claude_code" or settings.environment != "production"),
         Service.GOOGLE_SEARCH: settings.search_provider != "fake",
         Service.EMBEDDINGS: settings.embedding_provider != "fake",
         Service.EMAIL: sends_email,

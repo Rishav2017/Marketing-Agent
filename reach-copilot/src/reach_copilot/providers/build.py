@@ -9,6 +9,7 @@ from redis import Redis
 
 from reach_copilot.providers.ai_engines import AIEngine, EngineName
 from reach_copilot.providers.claude import ClaudeClient
+from reach_copilot.providers.claude_code import ClaudeCodeClient
 from reach_copilot.providers.embeddings import EmbeddingProvider
 from reach_copilot.providers.fakes import FakeAIEngine, FakeEmbeddings, FakeLLMClient, FakeSearch
 from reach_copilot.providers.llm import LLM, LLMClient, Purpose
@@ -34,7 +35,7 @@ WEB_ENGINES: dict[EngineName, type[WebEngine]] = {
 
 
 class FakeInProductionError(RuntimeError):
-    """Production was about to use made-up data."""
+    """Production was about to use made-up data, or one person's own Claude plan."""
 
 
 def build_search(settings: Settings) -> SearchProvider:
@@ -67,6 +68,9 @@ def build_llm(settings: Settings) -> LLM:
     client: LLMClient
     if settings.llm_provider == "anthropic":
         client = ClaudeClient(required_key(settings.anthropic_api_key))
+        model, models = CLAUDE_MODEL, CLAUDE_MODELS
+    elif settings.llm_provider == "claude_code":
+        client = ClaudeCodeClient()
         model, models = CLAUDE_MODEL, CLAUDE_MODELS
     else:
         client = FakeLLMClient()
@@ -104,5 +108,5 @@ def required_key(key: SecretStr | None) -> SecretStr:
 
 
 def refuse_fake_in_production(settings: Settings, variable: str, provider: str) -> None:
-    if settings.environment == "production" and provider == "fake":
+    if settings.environment == "production" and provider in ("fake", "claude_code"):
         raise FakeInProductionError(f"{variable} must name a real provider in production")

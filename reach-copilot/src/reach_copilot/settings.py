@@ -90,7 +90,8 @@ class Settings(BaseSettings):
     # Days until an engine's answer texts are deleted. Engines not named here keep theirs.
     ai_answer_days: dict[EngineName, PositiveInt] = {EngineName.GEMINI: 30}
     voyage_api_key: SecretStr | None = None
-    llm_provider: Literal["fake", "anthropic"] = "fake"
+    # claude_code uses the Claude plan of whoever runs the app, so production refuses it.
+    llm_provider: Literal["fake", "anthropic", "claude_code"] = "fake"
     anthropic_api_key: SecretStr | None = None
     # Used for every purpose. Empty means the provider's defaults in providers/build.py.
     llm_model: str | None = None

@@ -82,7 +82,9 @@ Give the reply as paragraphs made of sentences. For every sentence:
 - text: the sentence.
 - about_us: true if it says anything about the company or its product, also without the name.
 - facts: the numbers of the facts that state it. Every sentence about_us needs at least one, and
-  may say no more than those facts say. If no fact says it, leave it out of the reply.
+  may say no more than those facts say. If no fact says it, leave it out of the reply. Rest a
+  sentence about_us on one fact only, because it is checked against one. Say what another fact
+  adds in a sentence of its own.
 """
 
 NO_PRODUCT = """\

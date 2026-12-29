@@ -29,6 +29,7 @@ type Thread = {
   title: string;
   snippet: string;
   google_position: number | null;
+  posted_at: Date | null;
   rated: boolean;
   score: number | null;
   is_opportunity: boolean | null;
@@ -46,6 +47,7 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
   const data = await getDeps().db.withOrg(orgId, async (tx) => {
     const [scan] = await tx.query<{
       status: string;
+      kind: string;
       searches: { query: string }[];
       searches_failed: number;
       threads_found: number;
@@ -54,13 +56,13 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
       error: string | null;
       created_at: Date;
     }>(
-      `select status, searches, searches_failed, threads_found, threads_not_rated, stopped_early, error, created_at
+      `select status, kind, searches, searches_failed, threads_found, threads_not_rated, stopped_early, error, created_at
          from reddit_scans where id = $1`,
       [scanId],
     );
     if (!scan) return null;
     const threads = await tx.query<Thread>(
-      `select t.id, t.url, t.subreddit, t.title, t.snippet, t.google_position, (t.assessment is not null) as rated,
+      `select t.id, t.url, t.subreddit, t.title, t.snippet, t.google_position, t.posted_at, (t.assessment is not null) as rated,
               t.score, t.is_opportunity, t.intent_type, t.intent_level, t.reason, t.breakdown
          from reddit_threads t
         where exists (select 1 from reddit_findings f where f.scan_id = $1 and f.thread_id = t.id)
@@ -83,7 +85,7 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
       <AutoRefresh active={working} />
       <PageHeader
         crumbs={[{ label: "Reddit agent", href: "/reddit" }, { label: "Threads", href: "/reddit" }, { label: "Scan" }]}
-        title="Reddit scan"
+        title={scan.kind === "fresh" ? "New threads (past week)" : "Ranking threads"}
         status={<StatusPill status={scan.status} />}
         sub={`Started ${ago(scan.created_at)} · ${scan.searches.length} searches`}
       />
@@ -92,7 +94,9 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
         <p className="card muted">
           {scan.status === "scoring"
             ? `Rating threads: ${rated} of ${threads.length} so far.`
-            : "Searching Google. Each search can take up to a minute."}{" "}
+            : scan.kind === "fresh"
+              ? "Asking the research tool for recent threads."
+              : "Searching Google. Each search can take up to a minute."}{" "}
           This page updates on its own.
         </p>
       )}
@@ -130,6 +134,7 @@ export default async function RedditScanPage({ params }: { params: Promise<{ sca
                       {" "}
                       · {t.subreddit ? `r/${t.subreddit}` : "Reddit"} · {t.intent_level} intent
                       {t.google_position ? ` · Google position ${t.google_position}` : ""}
+                      {t.posted_at ? ` · posted ${ago(t.posted_at)}` : ""}
                     </span>
                   </summary>
                   {t.snippet && <p className="small">{t.snippet}</p>}

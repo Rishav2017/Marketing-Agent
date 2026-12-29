@@ -66,7 +66,24 @@ export function communityQueries(subreddits: string[], keywords: string[]): stri
   return joined ? subreddits.map((name) => `${COMMUNITY_SEARCH}${name} (${joined})`) : [];
 }
 
-/** Every search of a scan, ordinary ones first, cut to MAX_SEARCHES. */
+const INSIDE = /site:reddit\.com\/r\/(\S+)\s*/i;
+
+/**
+ * A search as a research source wants it: the subreddit, if the search is inside one, and
+ * the words without Google's extras. "best crm reddit" helps on Google; on Reddit itself
+ * the word only gets in the way.
+ */
+export function readQuery(query: string): { subreddit: string | null; terms: string } {
+  const inside = INSIDE.exec(query);
+  let terms = query.replace(/\bsite:\S+\s*/gi, "").trim();
+  if (inside && terms.startsWith("(") && terms.endsWith(")")) terms = terms.slice(1, -1);
+  return { subreddit: inside ? inside[1].toLowerCase() : null, terms: terms.replace(/\s+reddit$/i, "") };
+}
+
+/**
+ * Every search of a scan, ordinary ones first, cut to MAX_SEARCHES. Ranking and fresh
+ * scans run the same ones; only where they are run differs.
+ */
 export function buildSearches(profile: { keywords: string[]; competitors: string[]; subreddits: string[] }): Search[] {
   return [
     ...searchQueries(profile.keywords, profile.competitors).map((query) => ({ query, ranks: true })),

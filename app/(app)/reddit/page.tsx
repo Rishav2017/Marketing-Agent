@@ -3,20 +3,22 @@ import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 import { env } from "@/src/env";
 import { loadProfile } from "@/src/reddit/profile";
-import { MAX_SCORED } from "@/src/reddit/run";
+import { FRESH_UNAVAILABLE, MAX_SCORED } from "@/src/reddit/run";
 import { buildSearches } from "@/src/reddit/searches";
 import { saveRedditProfile, startRedditScan } from "@/app/actions";
 import { ago, PageHeader, StatusPill } from "@/app/ui";
 
 export const dynamic = "force-dynamic";
 
-type Scan = { id: string; status: string; threads_found: number; opportunities: number; created_at: Date };
+type Scan = { id: string; kind: string; status: string; threads_found: number; opportunities: number; created_at: Date };
 
 const ERRORS: Record<string, string> = {
   "invalid-profile":
     "Check the profile: a product name, a description of at least 20 characters, and at least one keyword or competitor. Up to 10 of each, and subreddits written like r/smallbusiness.",
   "no-profile": "Save the profile first, so there is something to search for.",
   "invalid-input": "That scan could not be started.",
+  "fresh-unavailable": FRESH_UNAVAILABLE,
+  "daily-limit": "Your organisation has used its new-thread searches for today. Try again tomorrow; ranking scans still work.",
 };
 
 export default async function RedditPage({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
@@ -25,7 +27,7 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
   const { profile, scans } = await getDeps().db.withOrg(orgId, async (tx) => ({
     profile: await loadProfile(tx),
     scans: await tx.query<Scan>(
-      `select s.id, s.status, s.threads_found, s.created_at,
+      `select s.id, s.kind, s.status, s.threads_found, s.created_at,
               (select count(distinct t.id)::int from reddit_findings f join reddit_threads t on t.id = f.thread_id
                 where f.scan_id = s.id and t.is_opportunity) as opportunities
          from reddit_scans s order by s.created_at desc limit 50`,
@@ -33,6 +35,7 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
   }));
   const searches = profile ? buildSearches(profile) : [];
   const sample = env().MARKIE_RESEARCH_PROVIDER === "stub";
+  const freshAvailable = await getDeps().threadResearch.available();
 
   return (
     <>
@@ -100,8 +103,20 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
               </ul>
             </details>
             <form action={startRedditScan} className="inline-form">
-              <button type="submit">Find threads</button>
+              <button type="submit" name="kind" value="ranking">
+                Find ranking threads
+              </button>
+              {freshAvailable && (
+                <button type="submit" name="kind" value="fresh" className="secondary">
+                  Find new threads (past week)
+                </button>
+              )}
             </form>
+            <p className="muted small">
+              Ranking threads are the ones Google shows for your searches. New threads are recent posts found by the
+              research tool; they come with a date and no Google position.
+              {!freshAvailable && " New-thread scans are not available on this server at the moment."}
+            </p>
           </>
         )}
       </section>
@@ -115,6 +130,7 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
             <thead>
               <tr>
                 <th>Started</th>
+                <th>Kind</th>
                 <th>Status</th>
                 <th>Threads</th>
                 <th>Opportunities</th>
@@ -126,6 +142,7 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
                   <td>
                     <Link href={`/reddit/${s.id}`}>{ago(s.created_at)}</Link>
                   </td>
+                  <td>{s.kind === "fresh" ? "New threads" : "Ranking"}</td>
                   <td>
                     <StatusPill status={s.status} />
                   </td>

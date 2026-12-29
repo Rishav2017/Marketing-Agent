@@ -12,7 +12,7 @@ import type { Deps } from "./deps";
 export const CONTRACT_VERSION = 0;
 
 /** The Deps entries a capability may declare as tools. */
-export const TOOL_KEYS = ["model", "researchTools", "cms", "crawler", "threadSearch"] as const satisfies readonly (keyof Deps)[];
+export const TOOL_KEYS = ["model", "researchTools", "cms", "crawler", "threadSearch", "threadResearch"] as const satisfies readonly (keyof Deps)[];
 export type ToolKey = (typeof TOOL_KEYS)[number];
 
 /** Tables a capability's run row can live in. A new table is added here with its migration. */

@@ -134,6 +134,36 @@ and what code review is for.
 6. **Test it.** Node tests like `tests/content-nodes.test.ts`, a workflow test on the durable runtime
    like `tests/workflow.integration.test.ts`, then `pnpm typecheck && pnpm test`.
 
+## A replaceable tool
+
+When an agent depends on an outside service that may be swapped later, put a small contract between
+them. The Reddit agent's source of recent threads is the worked example
+(`src/tools/thread-research.ts`):
+
+- **The contract is one type**, `ThreadResearch`: `available()` and
+  `search({ terms, subreddit, period, limit })` returning `{ url, title, snippet, postedAt }`. The scan
+  knows nothing else about where threads come from.
+- **The source is chosen by a setting**, `MARKIE_THREAD_SOURCE` (`off`, `stub`, `mcp`, `custom`), in
+  `createThreadResearch`. The agent takes it from `getDeps()` like any other tool.
+- **Safety lives in the agent, not in the source.** The scan keeps Reddit thread links only, strips
+  usernames, drops what is too old and treats all text as data, whatever source answered. A new
+  source cannot weaken that.
+- **One contract test for every source.** "the thread-source contract" in
+  `tests/thread-research.test.ts` runs the same checks against each source. Add yours to its list.
+
+To replace Dialog's hosted server:
+
+1. **With another MCP server** (for example a self-hosted `reddit-research-mcp`): no code. A Markie
+   admin opens `/admin/research-tool`, changes the address, picks "Access key" or "No sign-in", and
+   runs the test search.
+2. **With anything else** (a direct API client, another vendor): fill in
+   `createCustomThreadResearch` so it returns a `ThreadResearch`, add it to the contract test, and set
+   `MARKIE_THREAD_SOURCE=custom`.
+
+Settings that belong to the whole platform, such as this connection, live in tables that only the
+`markie_platform` role can read (`db.asPlatform`). No organisation's session can reach them. Check for
+a Markie admin (`requireAdmin`) before any code path that writes there.
+
 ## Known limits of v0
 
 - **Artifacts are per article run.** The budget gate, ledger and trace work for any agent's table

@@ -252,7 +252,7 @@ describe("reddit scan workflow", () => {
     const { redditThreads } = await import("@/src/capabilities/reddit-threads");
     const t = await createTestDeps();
     setDeps(t.deps);
-    await expect(redditThreads.createAndStart(ORG, {})).rejects.toMatchObject({ name: "NoRedditProfile" });
+    await expect(redditThreads.createAndStart(ORG, { kind: "ranking" })).rejects.toMatchObject({ name: "NoRedditProfile" });
     expect(await t.db.withOrg(ORG, (tx) => tx.query(`select 1 from reddit_scans`))).toHaveLength(0);
   });
 
@@ -264,7 +264,7 @@ describe("reddit scan workflow", () => {
     setDeps(t.deps);
     await t.db.withOrg(ORG, (tx) => saveProfile(tx, ORG, profile));
 
-    const started = await redditThreads.createAndStart(ORG, {});
+    const started = await redditThreads.createAndStart(ORG, { kind: "ranking" });
     expect(started.statusPath).toBe(`/reddit/${started.id}`);
     const [row] = await t.db.withOrg(ORG, (tx) =>
       tx.query<{ workflow_run_id: string }>(`select workflow_run_id from reddit_scans where id = $1`, [started.id]),
@@ -292,7 +292,7 @@ describe("reddit scan workflow", () => {
     const t = await createTestDeps({ fake: { scoreUnavailable: true } });
     setDeps(t.deps);
     await t.db.withOrg(ORG, (tx) => saveProfile(tx, ORG, profile));
-    const started = await redditThreads.createAndStart(ORG, {});
+    const started = await redditThreads.createAndStart(ORG, { kind: "ranking" });
     const [row] = await t.db.withOrg(ORG, (tx) =>
       tx.query<{ workflow_run_id: string }>(`select workflow_run_id from reddit_scans where id = $1`, [started.id]),
     );

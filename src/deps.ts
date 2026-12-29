@@ -7,6 +7,7 @@ import { createModel } from "./model";
 import { createStubCms, type Cms } from "./tools/cms";
 import { createDataForSeoResearchTools } from "./tools/dataforseo";
 import { createStubResearchTools, type ResearchTools } from "./tools/research-tools";
+import { createThreadResearch, type ThreadResearch } from "./tools/thread-research";
 import { createDataForSeoThreadSearch, createStubThreadSearch, type ThreadSearch } from "./tools/thread-search";
 
 export type Deps = {
@@ -17,6 +18,10 @@ export type Deps = {
   crawler: Crawler;
   /** Google search for Reddit threads. Read-only. */
   threadSearch: ThreadSearch;
+  /** Recent Reddit threads from the research tool. Read-only, replaceable. */
+  threadResearch: ThreadResearch;
+  /** Most research searches one organisation may run in 24 hours: the source's account is shared. */
+  researchDailySearches: number;
   limits: Limits;
   prices: Prices;
 };
@@ -41,8 +46,11 @@ export function getDeps(): Deps {
       baseUrl: e.DATAFORSEO_BASE_URL,
     };
     const real = e.MARKIE_RESEARCH_PROVIDER === "dataforseo";
+    const db = (g.__markieDb ??= createPostgresDb(e.DATABASE_URL));
     built = {
-      db: (g.__markieDb ??= createPostgresDb(e.DATABASE_URL)),
+      db,
+      researchDailySearches: e.MARKIE_RESEARCH_DAILY_SEARCHES,
+      threadResearch: createThreadResearch(e.MARKIE_THREAD_SOURCE, { db, encryptionKey: e.MARKIE_ENCRYPTION_KEY }),
       model: createModel(e),
       researchTools: real
         ? createDataForSeoResearchTools({

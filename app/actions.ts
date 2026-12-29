@@ -13,7 +13,13 @@ import { stopAudit as stopAuditRun } from "@/src/audit/run";
 import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
+import { env } from "@/src/env";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
+import { requireAdmin, researchRedirectUri } from "@/src/research/admin";
+import { loadConnection, recordFailure, removeTool, savePending, saveTool } from "@/src/research/connection";
+import { checkAddress, ResearchToolError } from "@/src/research/http";
+import { McpClient, SignInNeeded } from "@/src/research/mcp";
+import { begin } from "@/src/research/signin";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -129,13 +135,16 @@ export async function saveRedditProfile(formData: FormData) {
   redirect("/reddit?saved=1");
 }
 
-export async function startRedditScan() {
+export async function startRedditScan(formData: FormData) {
   const { orgId } = await requireSession();
   try {
-    await startCapability(orgId, "reddit-threads", {}, "/reddit?error=invalid-input");
+    await startCapability(orgId, "reddit-threads", { kind: formData.get("kind") ?? undefined }, "/reddit?error=invalid-input");
   } catch (err) {
     // Compared by name: the capability may be a separately bundled copy of the module.
-    if ((err as Error)?.name === "NoRedditProfile") redirect("/reddit?error=no-profile");
+    const refused = { NoRedditProfile: "no-profile", FreshUnavailable: "fresh-unavailable", ResearchLimitReached: "daily-limit" }[
+      String((err as Error)?.name)
+    ];
+    if (refused) redirect(`/reddit?error=${refused}`);
     throw err;
   }
 }
@@ -171,4 +180,78 @@ export async function linkSiteProperties(siteId: string, formData: FormData) {
     tx.query(`update sites set gsc_site_url = $2, ga_property_id = $3 where id = $1`, [siteId, gsc, ga]),
   );
   revalidatePath("/google");
+}
+
+const RESEARCH_PAGE = "/admin/research-tool";
+
+/** Admin only: which research tool every organisation's "new threads" scans use. */
+export async function saveResearchTool(formData: FormData) {
+  const admin = await requireAdmin();
+  const key = env().MARKIE_ENCRYPTION_KEY;
+  if (!key) redirect(`${RESEARCH_PAGE}?error=not-configured`);
+  const auth = String(formData.get("auth") ?? "");
+  const accessKey = String(formData.get("accessKey") ?? "").trim();
+  let address: string;
+  try {
+    address = checkAddress(String(formData.get("address") ?? "").trim()).toString();
+  } catch {
+    redirect(`${RESEARCH_PAGE}?error=address`);
+  }
+  if (auth !== "none" && auth !== "key" && auth !== "oauth") redirect(`${RESEARCH_PAGE}?error=address`);
+  // A key must be plain ASCII to go in a header.
+  if (auth === "key" && (!accessKey || accessKey.length > 4000 || /[^\x21-\x7e]/.test(accessKey))) {
+    redirect(`${RESEARCH_PAGE}?error=key`);
+  }
+  await saveTool(getDeps().db, key, { address, auth, accessKey: auth === "key" ? accessKey : undefined, by: admin.email });
+  redirect(`${RESEARCH_PAGE}?saved=1`);
+}
+
+/** Admin only: start the tool's own sign-in. The admin's password never reaches Markie. */
+export async function signInToResearchTool() {
+  const admin = await requireAdmin();
+  const key = env().MARKIE_ENCRYPTION_KEY;
+  if (!key) redirect(`${RESEARCH_PAGE}?error=not-configured`);
+  const { db } = getDeps();
+  const connection = await loadConnection(db, key);
+  if (!connection || connection.auth !== "oauth") redirect(`${RESEARCH_PAGE}?error=address`);
+
+  let target: string;
+  try {
+    // Ask without a token, to learn where the tool wants us to sign in.
+    let challenge = "";
+    try {
+      await new McpClient(connection.address, () => null).start(15_000);
+    } catch (err) {
+      if (!(err instanceof SignInNeeded)) throw err;
+      challenge = err.challenge;
+    }
+    const started = await begin(connection.address, challenge, researchRedirectUri(), admin.email);
+    await savePending(db, key, started.pending);
+    target = started.url;
+  } catch (err) {
+    if (!(err instanceof ResearchToolError)) throw err;
+    await recordFailure(db, err.message, false);
+    redirect(`${RESEARCH_PAGE}?error=sign-in`);
+  }
+  redirect(target);
+}
+
+/** Admin only: one real search, to see that the tool answers. */
+export async function testResearchTool() {
+  await requireAdmin();
+  const { threadResearch } = getDeps();
+  let found: number;
+  try {
+    found = (await threadResearch.search({ terms: "best project management tool", subreddit: null, period: "week", limit: 10 })).length;
+  } catch {
+    // The reason is recorded on the connection, where the page shows it.
+    redirect(`${RESEARCH_PAGE}?error=test`);
+  }
+  redirect(`${RESEARCH_PAGE}?tested=${found}`);
+}
+
+export async function removeResearchTool() {
+  await requireAdmin();
+  await removeTool(getDeps().db);
+  redirect(`${RESEARCH_PAGE}?removed=1`);
 }

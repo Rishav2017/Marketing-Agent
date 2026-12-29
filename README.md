@@ -80,6 +80,7 @@ rules every agent must follow, and `pnpm new:agent <name>` to scaffold one.
 | `workflows/seo-audit.ts`, `src/audit/`, `src/tools/crawler.ts` | Site audit: crawl, checks, issue catalogue, health score. |
 | `src/handoffs/audit-to-article.ts`, `app/(app)/articles/new/` | The first connection between two agents: a thin-content audit finding starts an article run, after a person confirms the suggested topic and keyword. The run records where it came from in `runs.source`. |
 | `workflows/reddit-scan.ts`, `src/reddit/`, `src/tools/thread-search.ts`, `app/(app)/reddit/` | Reddit agent, stage 1: finds Reddit threads on Google for the organisation's keywords and competitors, and scores each as an opportunity. Posts nothing and never contacts Reddit. |
+| `src/tools/thread-research.ts`, `src/research/`, `app/(app)/admin/research-tool/` | The replaceable source of recent Reddit threads: the contract, the MCP client and sign-in (ported from Reach Copilot), and the admin-only page for the one shared connection. |
 | `src/google/`, `app/connect/google/` | Google connection: OAuth, encrypted token storage, Search Console and Analytics clients. |
 | `supabase/migrations/` | Schema. Every table has `org_id` with RLS enabled and forced. |
 | `app/` | Login, run list, run page with the approve / reject form. `app/actions.ts` starts agents through the registry. |
@@ -124,13 +125,35 @@ answers produced by Reach Copilot's own code.
   Google visibility 10, audience fit 10, recency 5. An unknown dimension counts for nothing. A thread
   rated irrelevant, or under 10 on product relevance, is not an opportunity.
 
+**New threads (the research tool).** A second kind of scan finds threads from the past week through a
+research source instead of Google. They come with a post date, so recency counts in the score, and
+with no Google position.
+
+- The source is replaceable: `MARKIE_THREAD_SOURCE` is `off` (default), `stub`, `mcp` or `custom`. See
+  "A replaceable tool" in [docs/AGENT_STANDARD.md](docs/AGENT_STANDARD.md).
+- `mcp` is one connection for the whole platform, set up once at `/admin/research-tool` by someone
+  listed in `MARKIE_ADMIN_EMAILS`: today Dialog's hosted server (`https://mcp.dialog.tools/mcp`, signed
+  in through its own page with OAuth and PKCE), later any MCP server by changing the address. The
+  tokens are encrypted with `MARKIE_ENCRYPTION_KEY` in a table no organisation's session can read.
+- Only a read-only search is ever called; a tool whose name or description says it writes is refused.
+  Only link, title, date and a short snippet are kept, never authors.
+- Every organisation's searches go through that one account, so each organisation is limited to
+  `MARKIE_RESEARCH_DAILY_SEARCHES` research searches per 24 hours. When the sign-in ends or the tool
+  is down, customers are told new-thread scans are temporarily unavailable, admins see the reason on
+  the admin page, and ranking scans keep working.
+- Unlike ranking scans, this path does lead to Reddit's API: the research tool calls it on its own
+  servers. Read Dialog's terms, and Reddit's commercial API terms if you self-host, before customers
+  use it.
+
 ## Not built yet
 
+- The research tool has been tested against a stand-in server only. The real Dialog sign-in and a real
+  search have not been run: that needs an admin with a Dialog account to click "Sign in".
 - Reddit agent, later stages: a product fact sheet, drafting replies from pasted thread text, the claim
   check and approval for replies, and posting by hand. Stage 1 only finds and scores threads.
-- Reddit "fresh" scans (threads from the past day or week): the search provider rejected every date
-  filter tried (`search_param` and `date_from`), so every scan is a plain ranking search and thread dates
-  are unknown, which leaves the recency dimension out of the score.
+- Dates for ranking scans: the Google search provider rejected every date filter tried (`search_param`
+  and `date_from`), so threads found only by a ranking scan have no date and recency is left out of
+  their score.
 - Suggesting the Reddit profile from the website, per-org scoring weights, re-rating a thread when the
   profile changes, and a thread's saved / dismissed status.
 

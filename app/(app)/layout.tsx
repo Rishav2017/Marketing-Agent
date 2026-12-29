@@ -1,6 +1,7 @@
 import { signOut } from "@/app/actions";
 import { Icon } from "@/app/ui";
 import { requireSession } from "@/src/auth";
+import { isAdminEmail } from "@/src/research/admin";
 import { NavLink } from "./nav-link";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -28,6 +29,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/google" sub>
             <Icon name="link" /> Google connection
           </NavLink>
+          {isAdminEmail(session.email) && (
+            <NavLink href="/admin/research-tool" sub>
+              <Icon name="link" /> Research tool
+            </NavLink>
+          )}
         </nav>
         <form action={signOut} className="user">
           <span className="avatar">{session.email.slice(0, 1).toUpperCase()}</span>

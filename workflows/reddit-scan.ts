@@ -14,7 +14,8 @@ import {
 const SEARCHES_AT_ONCE = 4;
 
 /**
- * run the searches -> store the Reddit threads -> rate each thread on its own -> score in code.
+ * run the searches (Google for a ranking scan, the research source for a fresh one)
+ * -> store the Reddit threads -> rate each thread on its own -> score in code.
  * Nothing is posted and Reddit is never contacted. Every model call goes through the
  * shared budget gate and ledger.
  */
@@ -47,8 +48,8 @@ export async function redditScanWorkflow(orgId: string, scanId: string) {
 }
 
 const ctx = (orgId: string, scanId: string) => {
-  const { db, model, threadSearch, limits, prices } = getDeps();
-  return { db, model, threadSearch, limits, prices, orgId, scanId };
+  const { db, model, threadSearch, threadResearch, limits, prices } = getDeps();
+  return { db, model, threadSearch, threadResearch, limits, prices, orgId, scanId };
 };
 
 async function beginStep(orgId: string, scanId: string) {

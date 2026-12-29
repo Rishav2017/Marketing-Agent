@@ -1,19 +1,42 @@
 import { start } from "workflow/api";
 import { z } from "zod";
 import { CONTRACT_VERSION, defineCapability } from "@/src/capability";
+import type { Tx } from "@/src/db/client";
 import { getDeps } from "@/src/deps";
 import { loadProfile } from "@/src/reddit/profile";
 import { markScanFailed } from "@/src/reddit/run";
 import { buildSearches } from "@/src/reddit/searches";
 import { redditScanWorkflow } from "@/workflows/reddit-scan";
 
-/** Nothing to choose yet: a scan searches for what the organisation's Reddit profile says. */
-export const RedditScanInput = z.object({});
+/**
+ * ranking: Google searches for what the organisation's Reddit profile says.
+ * fresh: the same searches, for threads of the past week, through the research source.
+ */
+export const RedditScanInput = z.object({ kind: z.enum(["ranking", "fresh"]).default("ranking") });
 export type RedditScanInput = z.infer<typeof RedditScanInput>;
 
 /** Thrown when the organisation has not said what it sells and what to search for. */
 export class NoRedditProfile extends Error {
   name = "NoRedditProfile";
+}
+
+/** Thrown when a fresh scan is asked for and the research source cannot be used. */
+export class FreshUnavailable extends Error {
+  name = "FreshUnavailable";
+}
+
+/** Thrown when the organisation has used its research searches for the day. */
+export class ResearchLimitReached extends Error {
+  name = "ResearchLimitReached";
+}
+
+/** Research searches this organisation started in the past 24 hours. */
+export async function researchSearchesToday(tx: Tx): Promise<number> {
+  const [row] = await tx.query<{ n: number }>(
+    `select coalesce(sum(jsonb_array_length(searches)), 0)::int as n
+       from reddit_scans where kind = 'fresh' and created_at > now() - interval '24 hours'`,
+  );
+  return row.n;
 }
 
 const statusPath = (id: string) => `/reddit/${id}`;
@@ -25,20 +48,25 @@ export const redditThreads = defineCapability<RedditScanInput>({
   summary:
     "Finds Reddit threads on Google for the organisation's keywords and competitors, and scores each as an opportunity. Posts nothing.",
   inputSchema: RedditScanInput,
-  requiredTools: ["model", "threadSearch"],
+  requiredTools: ["model", "threadSearch", "threadResearch"],
   requiredScopes: [],
   entity: "reddit_scans",
   statusPath,
 
-  async createAndStart(orgId) {
-    const { db } = getDeps();
+  async createAndStart(orgId, { kind }) {
+    const { db, threadResearch, researchDailySearches } = getDeps();
+    if (kind === "fresh" && !(await threadResearch.available())) throw new FreshUnavailable("research source unavailable");
     const scanId = await db.withOrg(orgId, async (tx) => {
       const profile = await loadProfile(tx);
       const searches = profile ? buildSearches(profile) : [];
       if (!searches.length) throw new NoRedditProfile("no Reddit profile to search for");
+      // The research tool's account is shared by every organisation, so each gets a daily share.
+      if (kind === "fresh" && (await researchSearchesToday(tx)) + searches.length > researchDailySearches) {
+        throw new ResearchLimitReached("daily research searches used up");
+      }
       const [scan] = await tx.query<{ id: string }>(
-        `insert into reddit_scans (org_id, searches) values ($1, $2::text::jsonb) returning id`,
-        [orgId, JSON.stringify(searches)],
+        `insert into reddit_scans (org_id, kind, searches) values ($1, $2, $3::text::jsonb) returning id`,
+        [orgId, kind, JSON.stringify(searches)],
       );
       return scan.id;
     });

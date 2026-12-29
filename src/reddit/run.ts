@@ -2,12 +2,13 @@ import type { LanguageModel } from "ai";
 import { REDDIT_SCAN_SUBJECT, type Limits, type Prices } from "../budget";
 import type { Db, Tx } from "../db/client";
 import { runNode } from "../run-node";
+import { isResearchUnavailable, RESEARCH_RESULTS, type ThreadResearch } from "../tools/thread-research";
 import type { ThreadSearch } from "../tools/thread-search";
 import { assessThread, SCORING_PROMPT_VERSION } from "./assess";
 import { parseThreadLink } from "./links";
 import { loadProfile } from "./profile";
 import { scoreThread, ThreadAssessment } from "./scoring";
-import type { Search } from "./searches";
+import { readQuery, type Search } from "./searches";
 import { tidy } from "./text";
 
 /** Most threads one scan asks the model about. One model call each. */
@@ -19,17 +20,28 @@ type Ctx = {
   db: Db;
   model: LanguageModel;
   threadSearch: ThreadSearch;
+  threadResearch: ThreadResearch;
   limits: Limits;
   prices: Prices;
   orgId: string;
   scanId: string;
 };
 
-const searchesOf = async (tx: Tx, scanId: string) => {
-  const [scan] = await tx.query<{ searches: Search[] }>(`select searches from reddit_scans where id = $1`, [scanId]);
+export type ScanKind = "ranking" | "fresh";
+/** A "new threads" scan keeps threads from the past week. A tool may count its days a little differently. */
+const FRESH_WINDOW_MS = 7 * 86_400_000 + 6 * 3_600_000;
+/** Shown to customers when the shared research tool cannot be used. The real reason is for admins. */
+export const FRESH_UNAVAILABLE = "New-thread scans are temporarily unavailable. Ranking scans still work.";
+
+const scanOf = async (tx: Tx, scanId: string) => {
+  const [scan] = await tx.query<{ searches: Search[]; kind: ScanKind }>(
+    `select searches, kind from reddit_scans where id = $1`,
+    [scanId],
+  );
   if (!scan) throw new Error(`reddit scan ${scanId} not found`);
-  return scan.searches;
+  return scan;
 };
+const searchesOf = async (tx: Tx, scanId: string) => (await scanOf(tx, scanId)).searches;
 
 /** Marks the scan as searching and says how many searches it has. */
 export async function beginScan({ db, orgId, scanId }: Ctx): Promise<number> {
@@ -44,14 +56,28 @@ export async function beginScan({ db, orgId, scanId }: Ctx): Promise<number> {
  * Runs one of the scan's searches and stores the Reddit threads in it. Anything
  * that is not a link to a thread is dropped. A search that fails twice is counted
  * and skipped, so one bad search does not lose the others.
+ *
+ * A ranking scan searches Google, and a place there is a ranking. A fresh scan asks the
+ * research source for threads of the past week: those come with a date and no ranking.
  */
-export async function runSearch({ db, threadSearch, orgId, scanId }: Ctx, index: number): Promise<void> {
-  const search = (await db.withOrg(orgId, (tx) => searchesOf(tx, scanId)))[index];
+export async function runSearch({ db, threadSearch, threadResearch, orgId, scanId }: Ctx, index: number, now = new Date()): Promise<void> {
+  const scan = await db.withOrg(orgId, (tx) => scanOf(tx, scanId));
+  const search = scan.searches[index];
   if (!search) return;
+  const fresh = scan.kind === "fresh";
+
+  const once = async (): Promise<{ url: string; title: string; snippet: string; position: number | null; postedAt: Date | null }[]> => {
+    if (!fresh) return (await threadSearch.search(search.query)).map((hit) => ({ ...hit, postedAt: null }));
+    const found = await threadResearch.search({ ...readQuery(search.query), period: "week", limit: RESEARCH_RESULTS });
+    return found
+      .filter((hit) => !hit.postedAt || now.getTime() - hit.postedAt.getTime() <= FRESH_WINDOW_MS)
+      .map((hit) => ({ ...hit, position: null }));
+  };
 
   let hits;
   try {
-    hits = await threadSearch.search(search.query).catch(() => threadSearch.search(search.query));
+    // Trying again helps a search that failed, not a source that cannot be used at all.
+    hits = await once().catch((err) => (isResearchUnavailable(err) ? Promise.reject(err) : once()));
   } catch {
     await db.withOrg(orgId, (tx) =>
       tx.query(`update reddit_scans set searches_failed = searches_failed + 1, updated_at = now() where id = $1`, [scanId]),
@@ -66,13 +92,22 @@ export async function runSearch({ db, threadSearch, orgId, scanId }: Ctx, index:
       if (!link || seen.has(link.externalId)) continue;
       seen.add(link.externalId);
       const [thread] = await tx.query<{ id: string }>(
-        `insert into reddit_threads (org_id, external_id, url, subreddit, title, snippet)
-         values ($1, $2, $3, $4, $5, $6)
+        `insert into reddit_threads (org_id, external_id, url, subreddit, title, snippet, posted_at)
+         values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (org_id, external_id) do update set
-           last_seen_at = now(), subreddit = coalesce(reddit_threads.subreddit, excluded.subreddit)
+           last_seen_at = now(), subreddit = coalesce(reddit_threads.subreddit, excluded.subreddit),
+           posted_at = coalesce(reddit_threads.posted_at, excluded.posted_at)
          returning id`,
         // Usernames are removed before anything is stored.
-        [orgId, link.externalId, link.url, link.subreddit, tidy(hit.title, 300) || "(no title)", tidy(hit.snippet, 500)],
+        [
+          orgId,
+          link.externalId,
+          link.url,
+          link.subreddit,
+          tidy(hit.title, 300) || "(no title)",
+          tidy(hit.snippet, 500),
+          hit.postedAt ? hit.postedAt.toISOString() : null,
+        ],
       );
       await tx.query(
         `insert into reddit_findings (org_id, scan_id, thread_id, query, position) values ($1, $2, $3, $4, $5)
@@ -86,11 +121,13 @@ export async function runSearch({ db, threadSearch, orgId, scanId }: Ctx, index:
 /** After the searches: records how many threads were found. Throws if no search worked at all. */
 export async function countThreads({ db, orgId, scanId }: Ctx): Promise<number> {
   return db.withOrg(orgId, async (tx) => {
-    const [scan] = await tx.query<{ total: number; failed: number }>(
-      `select jsonb_array_length(searches)::int as total, searches_failed as failed from reddit_scans where id = $1`,
+    const [scan] = await tx.query<{ total: number; failed: number; kind: ScanKind }>(
+      `select jsonb_array_length(searches)::int as total, searches_failed as failed, kind from reddit_scans where id = $1`,
       [scanId],
     );
-    if (scan.total > 0 && scan.failed >= scan.total) throw new Error("None of the searches could be run. Try again later.");
+    if (scan.total > 0 && scan.failed >= scan.total) {
+      throw new Error(scan.kind === "fresh" ? FRESH_UNAVAILABLE : "None of the searches could be run. Try again later.");
+    }
     const [{ n }] = await tx.query<{ n: number }>(
       `select count(distinct thread_id)::int as n from reddit_findings where scan_id = $1`,
       [scanId],

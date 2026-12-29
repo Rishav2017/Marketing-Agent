@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { scope, type Db, type Tx } from "@/src/db/client";
+import { platformScope, scope, type Db, type Tx } from "@/src/db/client";
 import type { Deps } from "@/src/deps";
 import { createStubCrawler } from "@/src/tools/crawler";
 import { createFakeModel, type FakeModelOptions } from "@/src/model-fake";
 import { createStubCms } from "@/src/tools/cms";
 import { createStubResearchTools } from "@/src/tools/research-tools";
+import { createStubThreadResearch } from "@/src/tools/thread-research";
 import { createStubThreadSearch } from "@/src/tools/thread-search";
 
 export const ORG = "00000000-0000-0000-0000-000000000001";
@@ -31,6 +32,14 @@ export async function createTestDb(): Promise<{ db: Db; pg: PGlite }> {
         await scope(tx, orgId);
         return fn(tx);
       }),
+    asPlatform: (fn) =>
+      pg.transaction(async (t) => {
+        const tx: Tx = {
+          query: async (text, params = []) => (await t.query(text, params as never[])).rows as never,
+        };
+        await platformScope(tx);
+        return fn(tx);
+      }),
   };
   return { db, pg };
 }
@@ -53,6 +62,7 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
   const cms = createStubCms();
   const model = createFakeModel(opts.fake);
   const threadSearch = createStubThreadSearch();
+  const threadResearch = createStubThreadResearch();
   const deps: Deps = {
     db,
     model,
@@ -60,8 +70,10 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
     cms,
     crawler: createStubCrawler(),
     threadSearch,
+    threadResearch,
+    researchDailySearches: 60,
     limits: { ...LIMITS, ...opts.limits },
     prices: PRICES,
   };
-  return { deps, db, pg, cms, model, threadSearch };
+  return { deps, db, pg, cms, model, threadSearch, threadResearch };
 }

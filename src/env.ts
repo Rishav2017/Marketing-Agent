@@ -36,6 +36,17 @@ const Env = z.object({
   // Public address of this app; the Google redirect URL is built from it.
   MARKIE_APP_URL: z.url().default("http://localhost:3000"),
 
+  // Where "new threads" Reddit scans get recent threads from. "off": not offered. "stub": fake
+  // data. "mcp": the research tool a Markie admin connects at /admin/research-tool (Dialog's
+  // hosted server, or any MCP server). "custom": your own source in src/tools/thread-research.ts.
+  MARKIE_THREAD_SOURCE: z
+    .preprocess((v) => (typeof v === "string" ? v.toLowerCase() : v), z.enum(["off", "stub", "mcp", "custom"]))
+    .default("off"),
+  // Comma-separated emails of the people who may set up platform-wide things such as the research tool.
+  MARKIE_ADMIN_EMAILS: z.string().default(""),
+  // Most research-tool searches one organisation may run in 24 hours: the tool's account is shared by all.
+  MARKIE_RESEARCH_DAILY_SEARCHES: z.coerce.number().int().min(1).default(60),
+
   // Most pages one site audit may crawl.
   MARKIE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).max(5000).default(100),
 
@@ -68,6 +79,9 @@ export function env(): Env {
       !(parsed.data.DATAFORSEO_LOGIN && parsed.data.DATAFORSEO_PASSWORD)
     ) {
       throw new Error("DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are required when MARKIE_RESEARCH_PROVIDER=dataforseo");
+    }
+    if (parsed.data.MARKIE_THREAD_SOURCE === "mcp" && !parsed.data.MARKIE_ENCRYPTION_KEY) {
+      throw new Error("MARKIE_ENCRYPTION_KEY is required when MARKIE_THREAD_SOURCE=mcp");
     }
     cached = parsed.data;
   }

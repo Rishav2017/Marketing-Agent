@@ -11,11 +11,22 @@ export function costUsd(usage: Pick<NodeUsage, "inputTokens" | "outputTokens">, 
   );
 }
 
-export async function spentSoFar(tx: Tx, runId: string): Promise<Spent> {
+/**
+ * What the ledger and the budget are kept for: an article run, or another agent's
+ * own row. `table` is where the status lives, `ledgerColumn` is its column in node_runs.
+ * A fixed list, never built from input, because both names go into SQL.
+ */
+export type Subject =
+  | { table: "runs"; ledgerColumn: "run_id" }
+  | { table: "reddit_scans"; ledgerColumn: "scan_id" };
+export const RUN_SUBJECT: Subject = { table: "runs", ledgerColumn: "run_id" };
+export const REDDIT_SCAN_SUBJECT: Subject = { table: "reddit_scans", ledgerColumn: "scan_id" };
+
+export async function spentSoFar(tx: Tx, runId: string, subject: Subject = RUN_SUBJECT): Promise<Spent> {
   const [row] = await tx.query<{ steps: number; cost: number }>(
     `select coalesce(sum(model_steps), 0)::int as steps,
             coalesce(sum(cost_usd), 0)::float8 as cost
-       from node_runs where run_id = $1`,
+       from node_runs where ${subject.ledgerColumn} = $1`,
     [runId],
   );
   return { modelSteps: row.steps, costUsd: row.cost };

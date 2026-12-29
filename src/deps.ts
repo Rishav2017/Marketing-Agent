@@ -7,6 +7,7 @@ import { createModel } from "./model";
 import { createStubCms, type Cms } from "./tools/cms";
 import { createDataForSeoResearchTools } from "./tools/dataforseo";
 import { createStubResearchTools, type ResearchTools } from "./tools/research-tools";
+import { createDataForSeoThreadSearch, createStubThreadSearch, type ThreadSearch } from "./tools/thread-search";
 
 export type Deps = {
   db: Db;
@@ -14,6 +15,8 @@ export type Deps = {
   researchTools: ResearchTools;
   cms: Cms;
   crawler: Crawler;
+  /** Google search for Reddit threads. Read-only. */
+  threadSearch: ThreadSearch;
   limits: Limits;
   prices: Prices;
 };
@@ -49,6 +52,13 @@ export function getDeps(): Deps {
           })
         : createStubResearchTools(),
       crawler: real ? createDataForSeoCrawler(dataForSeo) : createStubCrawler(),
+      threadSearch: real
+        ? createDataForSeoThreadSearch({
+            ...dataForSeo,
+            locationCode: e.MARKIE_SEO_LOCATION_CODE,
+            languageCode: e.MARKIE_SEO_LANGUAGE_CODE,
+          })
+        : createStubThreadSearch(),
       cms: createStubCms(e.MARKIE_STUB_CMS_DIR),
       limits: {
         maxModelSteps: e.MARKIE_MAX_MODEL_STEPS,

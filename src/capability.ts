@@ -12,11 +12,11 @@ import type { Deps } from "./deps";
 export const CONTRACT_VERSION = 0;
 
 /** The Deps entries a capability may declare as tools. */
-export const TOOL_KEYS = ["model", "researchTools", "cms", "crawler"] as const satisfies readonly (keyof Deps)[];
+export const TOOL_KEYS = ["model", "researchTools", "cms", "crawler", "threadSearch"] as const satisfies readonly (keyof Deps)[];
 export type ToolKey = (typeof TOOL_KEYS)[number];
 
 /** Tables a capability's run row can live in. A new table is added here with its migration. */
-export const ENTITIES = ["runs", "audits"] as const;
+export const ENTITIES = ["runs", "audits", "reddit_scans"] as const;
 export type Entity = (typeof ENTITIES)[number];
 
 export type Started = { id: string; statusPath: string };

@@ -116,10 +116,14 @@ and what code review is for.
 
 3. **Give it its own table.** The starter borrows the article pipeline's `runs` table so the harness
    works on day one. `runs` has no column saying which agent owns a row, so a second agent's rows
-   would show up in the articles list. Before the agent ships, add a migration for its table (with
-   `org_id` and RLS), add the table name to `ENTITIES` in `src/capability.ts`, and point `entity` and
-   `statusPath` at it. Note that `runNode` currently writes to `runs`, `node_runs` and `run_artifacts`
-   keyed by run id; see "Known limits".
+   would show up in the articles list. Before the agent ships:
+   - add a migration for its table (with `org_id`, `status`, `updated_at` and RLS), and a nullable
+     column for it in `node_runs`, included in the `node_runs_one_subject` check;
+   - add the table name to `ENTITIES` in `src/capability.ts`, and a `Subject` for it in `src/budget.ts`;
+   - pass that subject to `runNode` as `ctx.subject`, and point `entity` and `statusPath` at the table.
+
+   `reddit-threads` is the worked example: `supabase/migrations/20261231000000_reddit_native.sql`,
+   `REDDIT_SCAN_SUBJECT`, and `scoreNext()` in `src/reddit/run.ts`.
 
 4. **Register it.** Add the export to the list in `src/capabilities/index.ts`.
 
@@ -132,10 +136,12 @@ and what code review is for.
 
 ## Known limits of v0
 
-- **The harness is tied to the `runs` tables.** `runNode` and `loadArtifact` write to `runs`,
-  `node_runs` and `run_artifacts`. `seo-audit` uses no model, so it does not go through `runNode` and
-  has no ledger or budget. An agent with its own table and model steps will force this to be
-  generalised; do it then, from that agent's real needs.
+- **Artifacts are per article run.** The budget gate, ledger and trace work for any agent's table
+  through `ctx.subject` (generalised when `reddit-threads` needed it). `run_artifacts` and
+  `loadArtifact` still belong to `runs`: an agent with its own table saves its results in its own
+  tables and leaves `artifactKind` out. `seo-audit` uses no model, so it has no ledger or budget.
+- **The step limit is per subject, set by the caller.** `reddit-threads` makes one model call per
+  thread, so it passes its own `maxModelSteps` (its thread limit) and keeps the shared cost cap.
 - **`entity` is a closed list.** A new table means editing `ENTITIES`. This is on purpose: it keeps
   the list of run tables visible in one place.
 - **`requiredTools` is declared, not enforced.** Steps still take tools from `getDeps()`. The

@@ -79,6 +79,7 @@ rules every agent must follow, and `pnpm new:agent <name>` to scaffold one.
 | `src/db/client.ts` | Every query runs as the `markie_app` role with `app.org_id` set, so RLS always applies. |
 | `workflows/seo-audit.ts`, `src/audit/`, `src/tools/crawler.ts` | Site audit: crawl, checks, issue catalogue, health score. |
 | `src/handoffs/audit-to-article.ts`, `app/(app)/articles/new/` | The first connection between two agents: a thin-content audit finding starts an article run, after a person confirms the suggested topic and keyword. The run records where it came from in `runs.source`. |
+| `workflows/reddit-scan.ts`, `src/reddit/`, `src/tools/thread-search.ts`, `app/(app)/reddit/` | Reddit agent, stage 1: finds Reddit threads on Google for the organisation's keywords and competitors, and scores each as an opportunity. Posts nothing and never contacts Reddit. |
 | `src/google/`, `app/connect/google/` | Google connection: OAuth, encrypted token storage, Search Console and Analytics clients. |
 | `supabase/migrations/` | Schema. Every table has `org_id` with RLS enabled and forced. |
 | `app/` | Login, run list, run page with the approve / reject form. `app/actions.ts` starts agents through the registry. |
@@ -102,7 +103,36 @@ Rules worth keeping:
   carries the same key.
 - A run stops with status `halted` when it exceeds `MARKIE_MAX_MODEL_STEPS` or `MARKIE_MAX_COST_USD`.
 
+### Reddit agent
+
+A Markie-native port of the discovery and scoring half of Reach Copilot (the `reach-copilot` branch),
+built on the agent standard and Markie's one database. The search patterns, link rules, username
+removal, prompt and scoring formula are ported from it, and `tests/reddit.test.ts` checks them against
+answers produced by Reach Copilot's own code.
+
+- A person types the profile on `/reddit`: what the product does, keywords, competitors, subreddits.
+  Nothing in it is read from the web.
+- A scan turns the profile into at most 20 Google searches ("best {keyword} reddit",
+  "{competitor} alternative reddit", "{competitor} vs", "switched from {competitor}", and one search
+  inside each subreddit) and runs them on the search provider already in use (`MARKIE_RESEARCH_PROVIDER`).
+- Only links to Reddit threads are kept, one row per thread per org. Usernames are removed from titles
+  and snippets before anything is stored, and no author is stored.
+- Each thread is rated by its own model call, with no tools, through the shared budget gate and ledger.
+  Thread text is sent as JSON data and the answer must match a strict shape or the thread stays unrated.
+  At most 30 threads are rated per scan, and a thread that was rated before is not asked about again.
+- Code computes the score from the ratings: buyer intent 30, product relevance 25, problem fit 20,
+  Google visibility 10, audience fit 10, recency 5. An unknown dimension counts for nothing. A thread
+  rated irrelevant, or under 10 on product relevance, is not an opportunity.
+
 ## Not built yet
+
+- Reddit agent, later stages: a product fact sheet, drafting replies from pasted thread text, the claim
+  check and approval for replies, and posting by hand. Stage 1 only finds and scores threads.
+- Reddit "fresh" scans (threads from the past day or week): the search provider rejected every date
+  filter tried (`search_param` and `date_from`), so every scan is a plain ranking search and thread dates
+  are unknown, which leaves the recency dimension out of the score.
+- Suggesting the Reddit profile from the website, per-org scoring weights, re-rating a thread when the
+  profile changes, and a thread's saved / dismissed status.
 
 - Rewriting a thin page. An article started from an audit finding is a new, separate article on the page's
   topic; the page itself is unchanged, so the finding stays until the page gets more content.

@@ -2,6 +2,8 @@ import { MockLanguageModelV4 } from "ai/test";
 import type { Brief, ClaimVerdicts, DraftOutput, ResearchFindings } from "./schemas";
 
 export type FakeModelOptions = {
+  /** Every thread rating fails, as when the model cannot be reached. */
+  scoreUnavailable?: boolean;
   /** Tokens reported per call (input, output). */
   tokens?: { input: number; output: number };
   /** Override pieces of the scripted draft, e.g. to make SEO checks fail. */
@@ -147,6 +149,18 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
           }),
           uncited: [],
         } satisfies ClaimVerdicts);
+      } else if (node === "score") {
+        // The prompt is JSON: { product, thread }. Rated from the title alone, so text
+        // inside a thread cannot change the answer here either.
+        const title = String((JSON.parse(userText) as { thread: { title: string } }).thread.title);
+        if (opts.scoreUnavailable) throw new Error("model unavailable");
+        if (title.includes("BROKEN")) {
+          content = [{ type: "text" as const, text: JSON.stringify({ intent_type: "made_up", buyer_intent: 500 }) }];
+        } else if (/recipe/i.test(title)) {
+          content = text({ intent_type: "irrelevant", buyer_intent: 0, product_relevance: 0, problem_alignment: 0, audience_fit: 5, reason: "Not about anything the product does." });
+        } else {
+          content = text({ intent_type: "asking_for_recommendations", buyer_intent: 80, product_relevance: 70, problem_alignment: 60, audience_fit: 50, reason: "The writer asks which tool to use for a need the product covers." });
+        }
       } else if (node === "checks") {
         content = text(opts.brandVoice ?? { passed: true, issues: [] });
       } else {

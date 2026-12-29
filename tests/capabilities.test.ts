@@ -17,8 +17,8 @@ const valid: Capability<{ topic: string }> = {
 };
 
 describe("registered capabilities", () => {
-  it("has the two existing agents", () => {
-    expect(capabilities.map((c) => c.id).sort()).toEqual(["seo-article", "seo-audit"]);
+  it("has every agent", () => {
+    expect(capabilities.map((c) => c.id).sort()).toEqual(["reddit-threads", "seo-article", "seo-audit"]);
   });
 
   it.each(capabilities.map((c) => [c.id, c] as const))("%s conforms to the contract", (_id, capability) => {

@@ -13,6 +13,7 @@ import { stopAudit as stopAuditRun } from "@/src/audit/run";
 import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
+import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -110,6 +111,33 @@ export async function respondToApproval(runId: string, approved: boolean, formDa
 export async function startAudit(formData: FormData) {
   const { orgId } = await requireSession();
   await startCapability(orgId, "seo-audit", { domain: String(formData.get("domain") ?? "") }, "/audits?error=invalid-domain");
+}
+
+/** What the organisation sells and what to search Reddit for. Typed by a signed-in member. */
+export async function saveRedditProfile(formData: FormData) {
+  const { orgId } = await requireSession();
+  const parsed = RedditProfile.safeParse({
+    productName: formData.get("productName"),
+    description: formData.get("description"),
+    audience: formData.get("audience") ?? "",
+    keywords: listOf(formData.get("keywords")),
+    competitors: listOf(formData.get("competitors")),
+    subreddits: listOf(formData.get("subreddits")),
+  });
+  if (!parsed.success) redirect("/reddit?error=invalid-profile");
+  await getDeps().db.withOrg(orgId, (tx) => saveProfile(tx, orgId, parsed.data));
+  redirect("/reddit?saved=1");
+}
+
+export async function startRedditScan() {
+  const { orgId } = await requireSession();
+  try {
+    await startCapability(orgId, "reddit-threads", {}, "/reddit?error=invalid-input");
+  } catch (err) {
+    // Compared by name: the capability may be a separately bundled copy of the module.
+    if ((err as Error)?.name === "NoRedditProfile") redirect("/reddit?error=no-profile");
+    throw err;
+  }
 }
 
 export async function stopAudit(auditId: string) {

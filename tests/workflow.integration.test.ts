@@ -237,3 +237,94 @@ describe("starting through the capability", () => {
     await resumeHook(approvalToken(started.id), { approved: false, decidedBy: "e@example.com", comment: "" });
   });
 });
+
+describe("reddit scan workflow", () => {
+  const profile = {
+    productName: "Acme Inbox",
+    description: "A shared inbox for small support teams.",
+    audience: "Support leads",
+    keywords: ["shared inbox"],
+    competitors: ["Front"],
+    subreddits: ["saas"],
+  };
+
+  it("refuses to start without a profile and creates nothing", async () => {
+    const { redditThreads } = await import("@/src/capabilities/reddit-threads");
+    const t = await createTestDeps();
+    setDeps(t.deps);
+    await expect(redditThreads.createAndStart(ORG, {})).rejects.toMatchObject({ name: "NoRedditProfile" });
+    expect(await t.db.withOrg(ORG, (tx) => tx.query(`select 1 from reddit_scans`))).toHaveLength(0);
+  });
+
+  it("searches, rates every thread and scores them, started through the capability", async () => {
+    const { redditThreads } = await import("@/src/capabilities/reddit-threads");
+    const { saveProfile } = await import("@/src/reddit/profile");
+    const { getRun } = await import("workflow/api");
+    const t = await createTestDeps();
+    setDeps(t.deps);
+    await t.db.withOrg(ORG, (tx) => saveProfile(tx, ORG, profile));
+
+    const started = await redditThreads.createAndStart(ORG, {});
+    expect(started.statusPath).toBe(`/reddit/${started.id}`);
+    const [row] = await t.db.withOrg(ORG, (tx) =>
+      tx.query<{ workflow_run_id: string }>(`select workflow_run_id from reddit_scans where id = $1`, [started.id]),
+    );
+    const result = await getRun(row.workflow_run_id).returnValue;
+
+    // 5 searches (1 keyword, 3 competitor, 1 subreddit): each finds 2 threads of its own, and all share 1.
+    expect(t.threadSearch.calls).toHaveLength(5);
+    expect(result).toEqual({ threads: 11, scored: 11, opportunities: 6, notRated: 0 });
+    const [scan] = await t.db.withOrg(ORG, (tx) =>
+      tx.query<{ status: string; threads_found: number; stopped_early: string | null }>(
+        `select status, threads_found, stopped_early from reddit_scans where id = $1`,
+        [started.id],
+      ),
+    );
+    expect(scan).toEqual({ status: "completed", threads_found: 11, stopped_early: null });
+    const ledger = await t.db.withOrg(ORG, (tx) => tx.query(`select 1 from node_runs where scan_id = $1`, [started.id]));
+    expect(ledger).toHaveLength(11);
+  });
+
+  it("stops after three failed ratings in a row when the model is down", async () => {
+    const { redditThreads } = await import("@/src/capabilities/reddit-threads");
+    const { saveProfile } = await import("@/src/reddit/profile");
+    const { getRun } = await import("workflow/api");
+    const t = await createTestDeps({ fake: { scoreUnavailable: true } });
+    setDeps(t.deps);
+    await t.db.withOrg(ORG, (tx) => saveProfile(tx, ORG, profile));
+    const started = await redditThreads.createAndStart(ORG, {});
+    const [row] = await t.db.withOrg(ORG, (tx) =>
+      tx.query<{ workflow_run_id: string }>(`select workflow_run_id from reddit_scans where id = $1`, [started.id]),
+    );
+    expect(await getRun(row.workflow_run_id).returnValue).toMatchObject({ threads: 11, scored: 0, notRated: 11 });
+    const [scan] = await t.db.withOrg(ORG, (tx) =>
+      tx.query<{ status: string; stopped_early: string }>(`select status, stopped_early from reddit_scans where id = $1`, [started.id]),
+    );
+    expect(scan).toEqual({ status: "completed", stopped_early: "model_unavailable" });
+    // Three attempts, not eleven.
+    expect(await t.db.withOrg(ORG, (tx) => tx.query(`select 1 from node_runs where scan_id = $1`, [started.id]))).toHaveLength(3);
+  });
+
+  it("stops at the budget, keeps what was rated and completes", async () => {
+    const { redditScanWorkflow } = await import("@/workflows/reddit-scan");
+    const { saveProfile } = await import("@/src/reddit/profile");
+    const { buildSearches } = await import("@/src/reddit/searches");
+    const t = await createTestDeps({ limits: { maxCostUsd: 0.025 } });
+    setDeps(t.deps);
+    const scanId = await t.db.withOrg(ORG, async (tx) => {
+      await saveProfile(tx, ORG, profile);
+      const [s] = await tx.query<{ id: string }>(
+        `insert into reddit_scans (org_id, searches) values ($1, $2::text::jsonb) returning id`,
+        [ORG, JSON.stringify(buildSearches(profile))],
+      );
+      return s.id;
+    });
+
+    const run = await start(redditScanWorkflow, [ORG, scanId]);
+    expect(await run.returnValue).toMatchObject({ threads: 11, scored: 3, notRated: 8 });
+    const [scan] = await t.db.withOrg(ORG, (tx) =>
+      tx.query<{ status: string; stopped_early: string }>(`select status, stopped_early from reddit_scans where id = $1`, [scanId]),
+    );
+    expect(scan).toEqual({ status: "completed", stopped_early: "budget_exceeded" });
+  });
+});

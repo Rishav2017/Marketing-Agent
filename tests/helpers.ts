@@ -7,6 +7,7 @@ import { createStubCrawler } from "@/src/tools/crawler";
 import { createFakeModel, type FakeModelOptions } from "@/src/model-fake";
 import { createStubCms } from "@/src/tools/cms";
 import { createStubResearchTools } from "@/src/tools/research-tools";
+import { createStubThreadSearch } from "@/src/tools/thread-search";
 
 export const ORG = "00000000-0000-0000-0000-000000000001";
 export const OTHER_ORG = "00000000-0000-0000-0000-000000000002";
@@ -51,14 +52,16 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
   const { db, pg } = await createTestDb();
   const cms = createStubCms();
   const model = createFakeModel(opts.fake);
+  const threadSearch = createStubThreadSearch();
   const deps: Deps = {
     db,
     model,
     researchTools: createStubResearchTools(),
     cms,
     crawler: createStubCrawler(),
+    threadSearch,
     limits: { ...LIMITS, ...opts.limits },
     prices: PRICES,
   };
-  return { deps, db, pg, cms, model };
+  return { deps, db, pg, cms, model, threadSearch };
 }

@@ -20,6 +20,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/audits" sub>
             <Icon name="search" /> Site audits
           </NavLink>
+          <div className="nav-group">Reddit agent</div>
+          <NavLink href="/reddit" sub>
+            <Icon name="search" /> Threads
+          </NavLink>
           <div className="nav-group">Settings</div>
           <NavLink href="/google" sub>
             <Icon name="link" /> Google connection

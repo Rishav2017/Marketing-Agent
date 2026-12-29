@@ -3,9 +3,11 @@ import {
   isExhausted,
   NodeHalt,
   remaining,
+  RUN_SUBJECT,
   spentSoFar,
   type Limits,
   type Prices,
+  type Subject,
 } from "./budget";
 import type { Db } from "./db/client";
 import type { NodeUsage } from "./schemas";
@@ -13,26 +15,40 @@ import { traceNode } from "./telemetry";
 
 export type NodeOutcome = { halted?: string };
 
-type Ctx = { db: Db; limits: Limits; prices: Prices; orgId: string; runId: string };
+type Ctx = {
+  db: Db;
+  limits: Limits;
+  prices: Prices;
+  orgId: string;
+  /** Id of the row the work belongs to: a run, unless `subject` says otherwise. */
+  runId: string;
+  subject?: Subject;
+};
 
 /**
  * Wraps every model-using node: budget gate before, trace span around,
  * ledger row + artifact after. Returns { halted } instead of throwing when
  * the run should stop on purpose, so the workflow can branch on it.
+ *
+ * Any agent can use it: `ctx.subject` names the table its row lives in. A node
+ * that saves its own result leaves `artifactKind` out (artifacts are per run).
  */
 export async function runNode(
   ctx: Ctx,
-  node: { name: string; runStatus: string; artifactKind: string },
+  node: { name: string; runStatus: string; artifactKind?: string },
   fn: (left: { modelSteps: number; costUsd: number }) => Promise<{ artifact: unknown; usage: NodeUsage }>,
 ): Promise<NodeOutcome> {
   const { db, orgId, runId } = ctx;
+  const subject = ctx.subject ?? RUN_SUBJECT;
+  const artifactKind = node.artifactKind;
+  if (artifactKind && subject.table !== "runs") throw new Error("only an article run stores artifacts");
   const started = Date.now();
 
   const record = (status: string, usage: NodeUsage, error?: string) =>
     db.withOrg(orgId, (tx) =>
       tx.query(
         `insert into node_runs
-           (org_id, run_id, node, status, model_steps, input_tokens, output_tokens, cost_usd, duration_ms, error)
+           (org_id, ${subject.ledgerColumn}, node, status, model_steps, input_tokens, output_tokens, cost_usd, duration_ms, error)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           orgId,
@@ -49,13 +65,13 @@ export async function runNode(
       ),
     );
 
-  return traceNode(node.name, { "markie.run_id": runId, "markie.org_id": orgId }, async (setAttrs) => {
+  return traceNode(node.name, { [`markie.${subject.ledgerColumn}`]: runId, "markie.org_id": orgId }, async (setAttrs) => {
     const spent = await db.withOrg(orgId, async (tx) => {
-      await tx.query(`update runs set status = $2, updated_at = now() where id = $1`, [
+      await tx.query(`update ${subject.table} set status = $2, updated_at = now() where id = $1`, [
         runId,
         node.runStatus,
       ]);
-      return spentSoFar(tx, runId);
+      return spentSoFar(tx, runId, subject);
     });
 
     if (isExhausted(ctx.limits, spent)) {
@@ -66,13 +82,15 @@ export async function runNode(
 
     try {
       const { artifact, usage } = await fn(remaining(ctx.limits, spent));
-      await db.withOrg(orgId, (tx) =>
-        tx.query(
-          `insert into run_artifacts (org_id, run_id, kind, content) values ($1, $2, $3, $4::text::jsonb)
-           on conflict (run_id, kind) do update set content = excluded.content`,
-          [orgId, runId, node.artifactKind, JSON.stringify(artifact)],
-        ),
-      );
+      if (artifactKind) {
+        await db.withOrg(orgId, (tx) =>
+          tx.query(
+            `insert into run_artifacts (org_id, run_id, kind, content) values ($1, $2, $3, $4::text::jsonb)
+             on conflict (run_id, kind) do update set content = excluded.content`,
+            [orgId, runId, artifactKind, JSON.stringify(artifact)],
+          ),
+        );
+      }
       await record("ok", usage);
       setAttrs({
         "markie.model_steps": usage.modelSteps,

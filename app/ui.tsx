@@ -21,7 +21,7 @@ export function Icon({ name, size = 18 }: { name: keyof typeof PATHS; size?: num
   );
 }
 
-const WORKING = ["queued", "researching", "briefing", "drafting", "checking", "publishing", "crawling", "analysing"];
+const WORKING = ["queued", "researching", "briefing", "drafting", "checking", "publishing", "crawling", "analysing", "searching", "scoring"];
 const GOOD = ["published", "completed", "approved"];
 const BAD = ["failed", "halted", "rejected"];
 

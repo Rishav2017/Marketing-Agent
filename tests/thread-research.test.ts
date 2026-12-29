@@ -149,10 +149,10 @@ describe("choosing and calling a tool's search", () => {
     ] }, "Title: D\nhttps://www.reddit.com/r/dd/comments/d1/z/. and [E](https://www.reddit.com/r/ee/comments/e1/w/)"];
     const found = readResults(answer, 25);
     expect(found.map((f) => [f.title, f.url])).toEqual([
-      ["A", "https://www.reddit.com/comments/a1/"],
-      ["C", "https://www.reddit.com/comments/c1/"],
-      ["D", "https://www.reddit.com/comments/d1/"],
-      ["E", "https://www.reddit.com/comments/e1/"],
+      ["A", "https://www.reddit.com/r/aa/comments/a1/x/"],
+      ["C", "https://www.reddit.com/r/cc/comments/c1/y/"],
+      ["D", "https://www.reddit.com/r/dd/comments/d1/z/"],
+      ["E", "https://www.reddit.com/r/ee/comments/e1/w/"],
     ]);
     expect(JSON.stringify(found)).not.toContain("someone");
     expect(found[0].postedAt?.toISOString()).toBe("2026-12-29T12:00:00.000Z");
@@ -257,7 +257,10 @@ describe("the shared research-tool connection", () => {
     await t.signIn();
     expect(await t.source.available()).toBe(true);
     const hits = await t.source.search(QUERY);
-    expect(hits.map((h) => h.url)).toEqual(["https://www.reddit.com/comments/abc123/", "https://www.reddit.com/comments/def456/"]);
+    expect(hits.map((h) => h.url)).toEqual([
+      "https://www.reddit.com/r/smallbusiness/comments/abc123/which_crm/",
+      "https://www.reddit.com/r/saas/comments/def456/second/",
+    ]);
     expect(JSON.stringify(hits)).not.toContain("secret_author");
     expect(JSON.stringify(hits)).not.toContain("another_author");
     expect(t.state.calls[0]).toEqual({

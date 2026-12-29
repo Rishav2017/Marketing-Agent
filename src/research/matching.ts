@@ -167,7 +167,8 @@ export function readResults(answer: unknown[], limit: number): FoundThread[] {
       const link = parseThreadLink(found.url);
       if (!link || results.has(link.externalId)) continue;
       results.set(link.externalId, {
-        url: link.url,
+        // The link as given, which names the subreddit. The scan makes it canonical when storing.
+        url: found.url,
         title: found.title.slice(0, 300),
         snippet: found.snippet.slice(0, 500),
         postedAt: readMoment(found.date),

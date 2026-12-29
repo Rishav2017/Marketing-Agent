@@ -43,6 +43,7 @@ type Capability<Input> = {
   entity: "runs" | "audits";        // the table the run row is created in
   statusPath: (id: string) => string;               // "/runs/:id"
   createAndStart: (orgId: string, input: Input) => Promise<{ id: string; statusPath: string }>;
+  results?: (tx: Tx) => Promise<ReportedResult[]>;  // optional: what it reports to the brain
 };
 ```
 
@@ -134,6 +135,27 @@ and what code review is for.
 6. **Test it.** Node tests like `tests/content-nodes.test.ts`, a workflow test on the durable runtime
    like `tests/workflow.integration.test.ts`, then `pnpm typecheck && pnpm test`.
 
+## Reporting to the brain
+
+No agent calls another agent. An agent that wants its work built on reports what it produced, and
+the brain (`src/brain/`) proposes the next action from that. See "The brain" in the README.
+
+1. **Report results.** Add `results(tx)` to the capability. It returns everything current, in the
+   common shape: `{ kind, key, entityId, subject, summary, score, data, at }`. `kind` is snake_case,
+   `key` is stable from one report to the next, and `entityId` is the id of the capability's own row
+   the result came from (that is how a chain's depth is carried). The board is kept in step each time
+   the brain runs: results no longer reported are marked gone.
+2. **Add rows to the rules table.** In `src/brain/rules.ts`, a rule names the kind of result it reads
+   and the capability it starts, and its `propose(board, ctx)` turns results into drafts: a key, a
+   title, a reason, the capability's input and the evidence. It is a pure function of the board.
+3. **Mark text from the web.** A summary, a page title or a thread title is third-party text. A rule
+   may put it in an input field only if the field is listed in `editable` with `fromWeb: true`, so a
+   person sees and confirms it. Everything else in the input is set by the rule and cannot be changed
+   from the form.
+
+Existing agents are not edited when a new one is connected: only the new agent's `results` and the
+rules that mention it are added.
+
 ## A replaceable tool
 
 When an agent depends on an outside service that may be swapped later, put a small contract between
@@ -181,6 +203,8 @@ a Markie admin (`requireAdmin`) before any code path that writes there.
   change.
 - **Starting from the UI is still one action per agent.** The dispatcher is shared, but each agent
   has its own form, its own bad-input redirect and its own status page.
+- **The brain is rules only, and runs when its page is opened.** No model ranks the proposals, there
+  is no schedule, and nothing starts without a person's approval.
 - **Event-driven agents are not covered.** Both existing agents start from a person's request. An
   agent triggered by a schedule or an inbound event will need a second way in besides
   `createAndStart(orgId, input)`.

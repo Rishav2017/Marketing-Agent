@@ -14,6 +14,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/">
             <Icon name="chart" /> Dashboard
           </NavLink>
+          <NavLink href="/brain">
+            <Icon name="check" /> Brain
+          </NavLink>
           <div className="nav-group">SEO agent</div>
           <NavLink href="/articles" match={["/runs"]} sub>
             <Icon name="doc" /> Articles

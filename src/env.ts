@@ -57,6 +57,10 @@ const Env = z.object({
   MARKIE_PRICE_INPUT_PER_MTOK: z.coerce.number().nonnegative().default(3),
   MARKIE_PRICE_OUTPUT_PER_MTOK: z.coerce.number().nonnegative().default(15),
 
+  // The brain: most model cost, in USD, all agents of one organisation may spend in 7 days.
+  // Once reached, the brain starts nothing more until older spend ages out.
+  MARKIE_BRAIN_WEEKLY_COST_USD: z.coerce.number().positive().default(20),
+
   MARKIE_STUB_CMS_DIR: z.string().default(".stub-cms"),
 });
 export type Env = z.infer<typeof Env>;

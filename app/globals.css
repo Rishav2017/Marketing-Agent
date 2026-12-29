@@ -166,6 +166,13 @@ code { font: 13px ui-monospace, monospace; background: var(--soft); padding: 1px
 .thread-body { display: grid; gap: 6px; min-width: 0; }
 .thread-title { font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--fg); overflow-wrap: anywhere; }
 .thread-title:hover { color: var(--accent); }
+/* Brain */
+.suggestion { display: grid; gap: 10px; }
+.suggestion h3 { margin: 0; font-size: 16px; }
+.suggestion p { margin: 0; }
+.evidence { list-style: none; margin: 0; padding: 10px 12px; display: grid; gap: 6px; background: var(--soft); border-radius: 8px; font-size: 13.5px; overflow-wrap: anywhere; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 500; background: var(--soft); color: var(--muted); white-space: nowrap; }
 .chip.sub { background: var(--work-bg); color: var(--accent); }

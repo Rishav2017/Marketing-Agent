@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { getRun, resumeHook } from "workflow/api";
 import { HookNotFoundError } from "workflow/errors";
 import { requireSession, supabaseServer } from "@/src/auth";
-import { getCapability } from "@/src/capabilities";
+import { approveProposal, dismissProposal } from "@/src/brain/proposals";
+import { capabilities, getCapability } from "@/src/capabilities";
 import { getDeps } from "@/src/deps";
 import { approvalToken } from "@/src/nodes/approval";
 import { ApprovalDecision } from "@/src/schemas";
@@ -49,6 +50,26 @@ async function startCapability(orgId: string, id: string, raw: unknown, onInvali
   if (!parsed.success) redirect(onInvalid);
   const started = await capability.createAndStart(orgId, parsed.data);
   redirect(started.statusPath);
+}
+
+/** Brain: start what a proposal suggests. Only the fields its rule marked editable are read from the form. */
+export async function approveBrainProposal(proposalId: string, formData: FormData) {
+  const { orgId, email } = await requireSession();
+  if (!UUID.test(proposalId)) redirect("/brain?error=not-found");
+  const edits: Record<string, string> = {};
+  for (const [name, value] of formData.entries()) {
+    if (name.startsWith("edit.") && typeof value === "string") edits[name.slice(5)] = value;
+  }
+  const decision = await approveProposal(getDeps(), capabilities, orgId, proposalId, edits, email);
+  revalidatePath("/brain");
+  redirect(decision.ok ? decision.path : `/brain?error=${decision.reason}`);
+}
+
+export async function dismissBrainProposal(proposalId: string) {
+  const { orgId, email } = await requireSession();
+  if (UUID.test(proposalId)) await dismissProposal(getDeps().db, orgId, proposalId, email);
+  revalidatePath("/brain");
+  redirect("/brain");
 }
 
 const competitorsOf = (formData: FormData) =>

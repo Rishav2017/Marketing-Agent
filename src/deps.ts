@@ -22,6 +22,8 @@ export type Deps = {
   threadResearch: ThreadResearch;
   /** Most research searches one organisation may run in 24 hours: the source's account is shared. */
   researchDailySearches: number;
+  /** The brain's cap on model cost per organisation per 7 days, across all agents. */
+  brainWeeklyCostUsd: number;
   limits: Limits;
   prices: Prices;
 };
@@ -50,6 +52,7 @@ export function getDeps(): Deps {
     built = {
       db,
       researchDailySearches: e.MARKIE_RESEARCH_DAILY_SEARCHES,
+      brainWeeklyCostUsd: e.MARKIE_BRAIN_WEEKLY_COST_USD,
       threadResearch: createThreadResearch(e.MARKIE_THREAD_SOURCE, { db, encryptionKey: e.MARKIE_ENCRYPTION_KEY }),
       model: createModel(e),
       researchTools: real

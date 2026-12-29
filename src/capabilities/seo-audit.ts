@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CONTRACT_VERSION, defineCapability } from "@/src/capability";
 import { getDeps } from "@/src/deps";
 import { env } from "@/src/env";
+import { ARTICLE_ISSUES, suggestArticle } from "@/src/handoffs/audit-to-article";
 import { seoAuditWorkflow } from "@/workflows/seo-audit";
 
 /** "https://www.Example.com/path" -> "example.com". Returns null if it is not a plausible domain. */
@@ -35,6 +36,53 @@ export const seoAudit = defineCapability<AuditInput>({
   requiredScopes: [],
   entity: "audits",
   statusPath,
+
+  /** The latest finished audit of each site, and its findings that an article can answer. */
+  async results(tx) {
+    const audits = await tx.query<{ id: string; domain: string; health_score: number | null; completed_at: Date }>(
+      `select distinct on (a.site_id) a.id, s.domain, a.health_score, a.completed_at
+         from audits a join sites s on s.id = a.site_id
+        where a.status = 'completed' and a.completed_at is not null
+        order by a.site_id, a.completed_at desc`,
+    );
+    if (audits.length === 0) return [];
+    const findings = await tx.query<{ id: string; audit_id: string; issue_code: string; url: string; detail: string; title: string | null }>(
+      `select f.id, f.audit_id, f.issue_code, f.url, f.detail, p.data ->> 'title' as title
+         from audit_findings f
+         left join crawled_pages p on p.audit_id = f.audit_id and p.url = f.url
+        where f.audit_id = any($1::uuid[]) and f.issue_code = any($2::text[]) and f.url is not null
+        order by f.url limit 100`,
+      [audits.map((a) => a.id), [...ARTICLE_ISSUES]],
+    );
+    const byId = new Map(audits.map((a) => [a.id, a]));
+    return [
+      ...audits.map((a) => ({
+        kind: "audit_completed",
+        key: a.domain,
+        entityId: a.id,
+        subject: a.domain,
+        summary: `Site health ${a.health_score ?? "unknown"} of 100`,
+        score: a.health_score,
+        data: { auditId: a.id, domain: a.domain },
+        at: new Date(a.completed_at),
+      })),
+      ...findings.map((f) => {
+        const audit = byId.get(f.audit_id)!;
+        // A starting topic and keyword from the page's own title. A person confirms them.
+        const suggestion = suggestArticle({ url: f.url, title: f.title, domain: audit.domain });
+        return {
+          kind: "audit_finding",
+          key: `${f.issue_code}:${f.url}`,
+          entityId: f.audit_id,
+          subject: f.url,
+          summary: f.detail || f.issue_code,
+          score: null,
+          data: { auditId: f.audit_id, issueCode: f.issue_code, url: f.url, domain: audit.domain, ...suggestion },
+          at: new Date(audit.completed_at),
+        };
+      }),
+    ];
+  },
 
   async createAndStart(orgId, { domain }) {
     const { db } = getDeps();

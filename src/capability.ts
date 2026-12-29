@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Tx } from "./db/client";
 import type { Deps } from "./deps";
 
 /**
@@ -21,6 +22,27 @@ export type Entity = (typeof ENTITIES)[number];
 
 export type Started = { id: string; statusPath: string };
 
+/**
+ * One thing a capability produced, in the common shape the brain's results board holds.
+ * A capability reports everything current each time it is asked; the board keeps in step.
+ */
+export type ReportedResult = {
+  /** snake_case, e.g. "audit_finding". Rules look results up by kind. */
+  kind: string;
+  /** Identity within the kind, stable from one report to the next. */
+  key: string;
+  /** The capability's own row it came from (a run, an audit, a scan), or null. */
+  entityId: string | null;
+  /** What it is about: a page, a keyword, a subreddit. */
+  subject: string;
+  /** One line for people. May hold text from the web: it is shown, never obeyed. */
+  summary: string;
+  score: number | null;
+  /** What a rule needs to turn this into another capability's input. */
+  data: Record<string, unknown>;
+  at: Date;
+};
+
 export type Capability<Input = unknown> = {
   contractVersion: typeof CONTRACT_VERSION;
   /** kebab-case, unique in the registry, e.g. "seo-article". */
@@ -39,6 +61,11 @@ export type Capability<Input = unknown> = {
   statusPath: (id: string) => string;
   /** Creates the row under the org's RLS and starts the workflow with [orgId, id]. */
   createAndStart: (orgId: string, input: Input) => Promise<Started>;
+  /**
+   * Optional: what this capability has produced for the org, read under the org's RLS.
+   * This is how an agent reports to the brain. Without it the brain cannot build on its work.
+   */
+  results?: (tx: Tx) => Promise<ReportedResult[]>;
 };
 
 /** Checks the input type against the schema where the capability is written. */
@@ -89,6 +116,7 @@ export function validateCapability(candidate: unknown): string[] {
     }
   }
   if (typeof c.createAndStart !== "function") problems.push("createAndStart is missing");
+  if (c.results !== undefined && typeof c.results !== "function") problems.push("results must be a function");
 
   return problems;
 }

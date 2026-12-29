@@ -145,7 +145,53 @@ with no Google position.
   servers. Read Dialog's terms, and Reddit's commercial API terms if you self-host, before customers
   use it.
 
+### The brain
+
+The brain connects the agents. It never does an agent's work: it reads what they produced, proposes
+the next action, and starts an agent through the registry only when a person approves.
+
+```
+ agents ──report──► results board ──rules──► proposals ──you approve──► registry starts an agent
+ (results())        agent_results            brain_proposals             (createAndStart)
+```
+
+- **Results board** (`src/brain/board.ts`, table `agent_results`). Each capability's `results()`
+  reports what it produced in one shape. Today: the latest audit of a site and its thin pages,
+  every article run and its status, and Reddit threads that scored 40 or more.
+- **Rules** (`src/brain/rules.ts`). Each is one pure function from the board to drafts:
+
+  | Rule | When the board has | It proposes |
+  | --- | --- | --- |
+  | `thin-page-article` | a thin page with no article for it | an article (the first handoff, now one row) |
+  | `reddit-question-article` | threads scoring 60 or more from one keyword, and no article with that keyword | an article answering them |
+  | `article-reddit-scan` | a published article | a Reddit scan for its keyword |
+  | `stale-audit` | a site last audited more than 30 days ago | a new audit |
+
+- **Proposals** (`src/brain/proposals.ts`, table `brain_proposals`, page `/brain`). A person approves,
+  edits the marked fields, or dismisses.
+
+What keeps it safe:
+
+- Nothing starts without approval. An approval is claimed before the agent is started, so a double
+  click starts one run, and the input is checked against the capability's own schema.
+- A proposal exists once per rule and key. Dismissed stays dismissed; one whose evidence is gone is
+  withdrawn. A rule has at most 5 open proposals.
+- A chain stops after 2 steps: work the brain started carries its depth onto what it produces, and
+  results at the limit propose nothing.
+- One weekly budget across all agents (`MARKIE_BRAIN_WEEKLY_COST_USD`, default 20): once the model
+  cost of the past 7 days reaches it, the brain starts nothing. Each agent keeps its own cap.
+- The brain plans only from the board. Text from the web on it (a page title, a thread title) is
+  shown, and offered in a field a person must confirm; it is never followed.
+
+A Reddit scan can now be for one topic: `{ kind, keywords }` searches for those keywords instead of
+the profile's. The profile is still needed, because threads are rated against its description.
+
 ## Not built yet
+
+- Brain, later: a model that ranks proposals or writes a weekly plan, automatic starts for low-risk
+  rules, a schedule (the brain runs when `/brain` is opened), and rules for agents not built yet.
+  Thin pages such as "Contact us" are proposed like any other: the audit reports them, and they are
+  dismissed by hand.
 
 - Dialog's search returns titles without post text, so new threads are rated from the title alone.
   A scan rates 30 threads in no particular order, and a real new-threads scan found 91.

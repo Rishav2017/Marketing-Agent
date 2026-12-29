@@ -72,6 +72,7 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
     threadSearch,
     threadResearch,
     researchDailySearches: 60,
+    brainWeeklyCostUsd: 20,
     limits: { ...LIMITS, ...opts.limits },
     prices: PRICES,
   };

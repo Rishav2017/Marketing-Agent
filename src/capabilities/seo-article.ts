@@ -18,6 +18,36 @@ export const seoArticle = defineCapability<RunInput>({
   entity: "runs",
   statusPath,
 
+  /** Every recent article run and how far it got. `data.status` says whether it was published. */
+  async results(tx) {
+    const runs = await tx.query<{
+      id: string;
+      topic: string;
+      keyword: string;
+      status: string;
+      source: { kind?: string; issueCode?: string; url?: string } | null;
+      updated_at: Date;
+    }>(`select id, topic, keyword, status, source, updated_at from runs order by created_at desc limit 200`);
+    return runs.map((r) => ({
+      kind: "article",
+      key: r.id,
+      entityId: r.id,
+      subject: r.keyword,
+      summary: r.topic,
+      score: null,
+      data: {
+        runId: r.id,
+        status: r.status,
+        topic: r.topic,
+        keyword: r.keyword,
+        sourceKind: r.source?.kind ?? null,
+        sourceIssue: r.source?.issueCode ?? null,
+        sourceUrl: r.source?.url ?? null,
+      },
+      at: new Date(r.updated_at),
+    }));
+  },
+
   async createAndStart(orgId, input) {
     const { db } = getDeps();
     const [run] = await db.withOrg(orgId, (tx) =>

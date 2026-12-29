@@ -63,8 +63,12 @@ pnpm typecheck
 
 ## How it is put together
 
+Adding an agent? Read [docs/AGENT_STANDARD.md](docs/AGENT_STANDARD.md): the capability contract, the
+rules every agent must follow, and `pnpm new:agent <name>` to scaffold one.
+
 | Where | What |
 | --- | --- |
+| `src/capability.ts`, `src/capabilities/` | The capability contract and validator, one module per agent, and the static registry. |
 | `workflows/seo-article.ts` | The spine. Fixed order of durable steps; the approval is a workflow hook the run suspends on. |
 | `src/nodes/` | One pure function per node, dependencies passed in. Testable without the runtime. |
 | `src/nodes/research.ts` | The only agent: a `ToolLoopAgent` with three read-only tools, a step cap and a cost cap. |
@@ -76,7 +80,7 @@ pnpm typecheck
 | `workflows/seo-audit.ts`, `src/audit/`, `src/tools/crawler.ts` | Site audit: crawl, checks, issue catalogue, health score. |
 | `src/google/`, `app/connect/google/` | Google connection: OAuth, encrypted token storage, Search Console and Analytics clients. |
 | `supabase/migrations/` | Schema. Every table has `org_id` with RLS enabled and forced. |
-| `app/` | Login, run list, run page with the approve / reject form. |
+| `app/` | Login, run list, run page with the approve / reject form. `app/actions.ts` starts agents through the registry. |
 
 Rules worth keeping:
 

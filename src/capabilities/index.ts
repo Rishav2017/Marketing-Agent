@@ -1,0 +1,19 @@
+import { assertCapabilities, type Capability } from "@/src/capability";
+import { seoArticle } from "./seo-article";
+import { seoAudit } from "./seo-audit";
+
+/**
+ * The static registry: every capability the app can start. Adding an agent
+ * means adding its module here. Nothing is discovered at runtime.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each entry has its own input type
+export const capabilities: readonly Capability<any>[] = [seoArticle, seoAudit];
+
+// Fail at load, not at first use, if an entry breaks the contract.
+assertCapabilities(capabilities);
+
+export function getCapability(id: string): Capability<unknown> {
+  const found = capabilities.find((c) => c.id === id);
+  if (!found) throw new Error(`unknown capability: ${id}`);
+  return found;
+}

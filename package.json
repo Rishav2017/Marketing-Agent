@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run && vitest run -c vitest.integration.config.ts",
     "seed:user": "node --env-file=.env.local scripts/seed-user.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "new:agent": "node scripts/new-agent.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.129",

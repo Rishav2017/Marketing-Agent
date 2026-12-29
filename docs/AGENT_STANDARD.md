@@ -1,0 +1,150 @@
+# The Agent Standard (v0)
+
+How an agent is built in Markie, so that several people can add agents at the same time without
+editing each other's code. An agent that follows this page gets budgets, tracing, the cost ledger,
+saved artifacts and tenant isolation without writing any of them.
+
+This is version 0. It was extracted from the two agents that exist (`seo-article`, `seo-audit`) and
+is deliberately small. The third agent will probably not fit it exactly; when that happens, change
+the contract and bump `CONTRACT_VERSION` instead of working around it.
+
+## What a capability is
+
+A capability is one agent as a vertical slice: its input, the tools it uses, and the durable workflow
+that does the work. "SEO article" is a capability. "Site audit" is a capability.
+
+- The backbone of a capability is a **workflow**: a fixed order of durable steps written in code. A
+  model is used inside single steps (research, drafting, judging). No model decides which step runs
+  next.
+- A sub-agent is just a tool used inside one step. There is no master agent.
+- Capabilities are listed in a **static registry** (`src/capabilities/index.ts`). Nothing is
+  discovered or loaded at runtime.
+
+| File | What it holds |
+| --- | --- |
+| `src/capability.ts` | The contract, the validator, `CONTRACT_VERSION`. |
+| `src/capabilities/<id>.ts` | One capability: schema, metadata, `createAndStart`. One owner. |
+| `src/capabilities/index.ts` | The registry. Validated when the module loads. |
+| `workflows/<id>.ts` | The capability's durable workflow. |
+| `src/nodes/` | Node logic as pure functions with dependencies passed in. |
+| `app/actions.ts` | A thin dispatcher: parse input, look up the capability, start it, redirect. |
+
+## The contract
+
+```ts
+type Capability<Input> = {
+  contractVersion: 0;
+  id: string;                       // kebab-case, unique: "seo-article"
+  title: string;
+  summary: string;
+  inputSchema: z.ZodType<Input>;    // validates and normalises the caller's input
+  requiredTools: ToolKey[];         // "model" | "researchTools" | "cms" | "crawler"
+  requiredScopes: string[];         // reserved for permissions; [] for now
+  entity: "runs" | "audits";        // the table the run row is created in
+  statusPath: (id: string) => string;               // "/runs/:id"
+  createAndStart: (orgId: string, input: Input) => Promise<{ id: string; statusPath: string }>;
+};
+```
+
+`createAndStart` does two things and nothing else: it creates the run row inside `db.withOrg(orgId, …)`,
+and it calls `start(workflow, [orgId, id])`. If the workflow cannot be started it marks the row failed
+and rethrows, so a run is never left looking busy.
+
+`validateCapability()` returns a list of problems. It checks the contract version, the id format, that
+title and summary exist, that `inputSchema` is a Zod schema, that every entry of `requiredTools` is a
+real tool in `Deps`, that `entity` is a known table, that `statusPath(id)` returns an app path
+containing the id, and that `createAndStart` exists. The registry also refuses two capabilities with
+the same id. The registry runs this at load and `tests/capabilities.test.ts` runs it in CI.
+
+What the validator cannot check is how the workflow behaves. That is what the rules below are for,
+and what code review is for.
+
+## What you get for free
+
+| Guarantee | Where it comes from | What you do |
+| --- | --- | --- |
+| Budget gate | `runNode()` in `src/run-node.ts` | Run every model step through it. It refuses to start a step once the run has used `MARKIE_MAX_MODEL_STEPS` or `MARKIE_MAX_COST_USD`, and returns `{ halted }`. |
+| Cost ledger | `runNode()` | Return `usage` from the step. One `node_runs` row is written per step with steps, tokens, cost and duration. |
+| Tracing | `runNode()` | Nothing. Each step is a trace span carrying the run id and org id. |
+| Saved artifacts | `runNode()`, `loadArtifact()` | Return `artifact` from the step. Later steps read it with `loadArtifact()`. |
+| Tenant isolation | `db.withOrg()` in `src/db/client.ts` | Do all database work inside it. Every query then runs under Postgres RLS for that org. |
+| Stopping on purpose | `NodeHalt` in `src/budget.ts` | Throw it from a node to end a run with a reason, without it counting as a crash. |
+| Durable approval | `src/nodes/approval.ts` | Use `approvalToken`, `requestApproval`, `recordDecision`. The first decision wins. |
+| Publish once | `src/nodes/publish.ts` | Copy its outbox pattern for any side effect. |
+| Swappable tools | `Deps` in `src/deps.ts` | Take tools from `getDeps()`. Tests replace them with `setDeps()`. |
+
+## The rules every agent must follow
+
+1. **Model steps go through `runNode`.** A model call outside it is invisible to the budget, the
+   ledger and the trace.
+2. **Steps pass ids and read from the database.** A workflow step receives `orgId` and the run id,
+   loads what it needs, and saves what it produced. Do not pass large objects between steps.
+3. **A step that reads untrusted content holds no side-effecting tool.** Web pages, search results,
+   uploaded files and inbound messages are data, never instructions. The step that reads them must
+   not also be able to publish, send or spend. In `seo-article`, research never gets the CMS, and the
+   publish step gets no model.
+4. **Side effects are idempotent and go through the outbox.** A step can run more than once. Write an
+   outbox row with an idempotency key in the same transaction as the decision, then dispatch it with
+   the same key.
+5. **Tenant isolation through `db.withOrg`.** Never query outside it and never bypass RLS. Every new
+   table has `org_id`, RLS enabled and forced, and the tenant policy.
+6. **Loops are bounded.** An agent loop has a hard step cap (`stopWhen`) and a cost cap. A retry or
+   revision loop has a fixed maximum written in the workflow. Nothing delegates without a limit.
+7. **Human approval is a durable hook.** The workflow suspends on `createHook` and holds no process
+   while it waits, for minutes or days. Nothing with an outside effect runs before the decision.
+8. **Text that will be published is grounded.** Follow the pattern in `seo-article`: research produces
+   Facts, the draft cites a Fact for every checkable claim, and a claim-check gate
+   (`src/nodes/claim-check.ts`, rules in `src/grounding.ts`) blocks an ungrounded draft from ever
+   reaching approval.
+9. **Secrets come from env and are never logged.**
+
+## How to add an agent
+
+1. **Scaffold it.**
+
+   ```bash
+   pnpm new:agent social-post
+   ```
+
+   This writes `src/capabilities/social-post.ts`, `workflows/social-post.ts` and
+   `tests/social-post.test.ts`. They typecheck, pass the validator, and the workflow runs as generated:
+   one model step through `runNode`, a durable approval pause, a placeholder side-effect step, and the
+   final report. The script never overwrites a file and does not touch the registry.
+
+2. **Implement the workflow.** Write each node as a pure function in `src/nodes/` and call it from a
+   step. Replace the `TODO`s. List every tool the workflow uses in `requiredTools`.
+
+3. **Give it its own table.** The starter borrows the article pipeline's `runs` table so the harness
+   works on day one. `runs` has no column saying which agent owns a row, so a second agent's rows
+   would show up in the articles list. Before the agent ships, add a migration for its table (with
+   `org_id` and RLS), add the table name to `ENTITIES` in `src/capability.ts`, and point `entity` and
+   `statusPath` at it. Note that `runNode` currently writes to `runs`, `node_runs` and `run_artifacts`
+   keyed by run id; see "Known limits".
+
+4. **Register it.** Add the export to the list in `src/capabilities/index.ts`.
+
+5. **Give it a way to start and a page to watch.** Add a small server action in `app/actions.ts` that
+   reads the form and calls `startCapability("<id>", input, "<where to go on bad input>")`, and a
+   status page under `app/(app)/`.
+
+6. **Test it.** Node tests like `tests/content-nodes.test.ts`, a workflow test on the durable runtime
+   like `tests/workflow.integration.test.ts`, then `pnpm typecheck && pnpm test`.
+
+## Known limits of v0
+
+- **The harness is tied to the `runs` tables.** `runNode` and `loadArtifact` write to `runs`,
+  `node_runs` and `run_artifacts`. `seo-audit` uses no model, so it does not go through `runNode` and
+  has no ledger or budget. An agent with its own table and model steps will force this to be
+  generalised; do it then, from that agent's real needs.
+- **`entity` is a closed list.** A new table means editing `ENTITIES`. This is on purpose: it keeps
+  the list of run tables visible in one place.
+- **`requiredTools` is declared, not enforced.** Steps still take tools from `getDeps()`. The
+  declaration documents intent and is validated against the real tool names; nothing yet stops a step
+  from using a tool it did not declare.
+- **`requiredScopes` is unused.** It exists so permissions can be added later without a contract
+  change.
+- **Starting from the UI is still one action per agent.** The dispatcher is shared, but each agent
+  has its own form, its own bad-input redirect and its own status page.
+- **Event-driven agents are not covered.** Both existing agents start from a person's request. An
+  agent triggered by a schedule or an inbound event will need a second way in besides
+  `createAndStart(orgId, input)`.

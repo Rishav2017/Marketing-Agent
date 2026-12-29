@@ -121,7 +121,7 @@ describe.skipIf(!process.env.MARKIE_LIVE_CLAUDE)("claude-code provider, live", (
       const claims = draft.blocks!.flatMap((b) => b.claims);
       console.log(`draft ${attempt}:`, draft.title, "|", draft.bodyMarkdown.split(/\s+/).length, "words |", claims.length, "claims");
       grounding = (await claimCheckNode({ keyword: input.keyword, keywordsToInclude: brief.keywordsToInclude }, draft, payload.facts, attempt, { model })).report;
-      console.log(`claim check ${attempt}:`, grounding.passed ? "passed" : "FAILED", grounding.failures.map((f) => `${f.kind}: ${f.text.slice(0, 90)} (${f.detail.slice(0, 90)})`));
+      console.log(`claim check ${attempt}:`, grounding.passed ? "passed" : "FAILED", grounding.failures.map((f) => `${f.kind}: ${f.text.slice(0, 160)} (${f.detail})`));
       if (grounding.passed || attempt === 3) break;
       draft = (await draftNode(input, brief, payload, { model, revision: { previous: draft, failures: grounding.failures } })).draft;
     }

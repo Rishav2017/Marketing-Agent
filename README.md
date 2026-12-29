@@ -85,9 +85,10 @@ Rules worth keeping:
   competitor list, and its only output is a payload of Facts with length-capped fields.
 - Drafts are grounded. A Fact from a page is kept only if its quote is really on that page. The draft
   cites Fact ids for every checkable sentence, and the claim check (`src/nodes/claim-check.ts`, rules in
-  `src/grounding.ts`) rejects unknown ids, numbers that are not in the cited Fact, and numbers, dates,
-  superlatives or comparisons outside a cited claim; one model call then reads each claim against its
-  evidence. A failing draft is rewritten at most twice, then the run ends as `needs_human` without ever
+  `src/grounding.ts`) rejects unknown ids, numbers that are not in the cited Fact, any number, price,
+  percentage or date outside a cited claim, and any superlative or comparison outside a cited claim in a
+  sentence that names a product, company or service. Comparisons in general advice are allowed. One
+  model call then reads each claim against its evidence. A failing draft is rewritten at most twice, then the run ends as `needs_human` without ever
   asking for approval.
 - The draft step refuses to run unless research read at least one competitor page and verified two
   Facts from it, or recorded an explicit Fact saying why it could not.
@@ -99,6 +100,9 @@ Rules worth keeping:
 ## Not built yet
 
 - "Edit and re-check" for a run that ended as `needs_human`; today the only way forward is a new run.
+- Known gap in the claim check: a figure spelled out in words ("ninety percent") has no digits, so the
+  code pass does not see it. The model pass is the only backstop, and the draft prompt forbids the dodge.
+  The same goes for a product the research never touched, named as the first word of a sentence.
 - Facts about the publisher's own product: drafts make no factual claims about it yet.
 
 - A real CMS: publishing still goes to the stub.

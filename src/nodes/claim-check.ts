@@ -1,5 +1,5 @@
 import { generateText, Output, type LanguageModel } from "ai";
-import { mustCite, normalize, numbersIn, without } from "../grounding";
+import { mustCite, namesFromUrls, namesSomething, normalize, numbersIn, sentences, without } from "../grounding";
 import {
   ClaimVerdicts,
   type ClaimCheckReport,
@@ -17,24 +17,37 @@ type Verifiable = { index: number; where: string; text: string; facts: Fact[] };
 /**
  * The code half of the gate. Every reference must resolve, every cited
  * sentence must really be in its block, numbers must come from the cited
- * Facts, and nothing that needs a citation may sit outside one.
+ * Facts, and nothing that needs a citation may sit outside one: any number,
+ * price, percentage or date, and any superlative or comparison in a sentence
+ * that names a product, company or service. Rhetorical comparisons in advice
+ * ("a persona works better than a job title") are allowed.
  */
 export function checkClaims(draft: Draft, facts: Fact[], exempt: string | string[]) {
   const keyword = [exempt].flat();
   const byId = new Map(facts.map((f) => [f.id, f]));
+  const known = namesFromUrls(facts.map((f) => f.sourceUrl));
   const failures: ClaimFailure[] = [];
   const verifiable: Verifiable[] = [];
   const prose: string[] = [];
   const fail = (kind: ClaimFailure["kind"], where: string, text: string, detail: string) =>
     failures.push({ kind, where, text: cut(text, 600), detail: cut(detail, 400) });
 
-  // The title and meta description cannot carry citations.
-  for (const [where, text] of [["Title", draft.title], ["Meta description", draft.metaDescription]] as const) {
+  // Report what in an uncited stretch of text needed a citation.
+  const scan = (where: string, text: string, shown: string, opts: { titleCase?: boolean; plainNumbers?: boolean }) => {
+    const named = namesSomething(text, known, opts);
     for (const t of mustCite(text, keyword)) {
-      if (t.kind === "superlative") fail("uncited_superlative", where, text, `"${t.match}" has no fact behind it; remove it`);
-      else if (/[$%]/.test(t.match)) fail("uncited_number", where, text, `"${t.match}" has no fact behind it; remove it`);
+      if (t.kind === "number") {
+        if (opts.plainNumbers === false && !/[$%]/.test(t.match)) continue;
+        fail("uncited_number", where, shown, `"${t.match}" is outside any cited claim; cite a fact for that sentence or remove it`);
+      } else if (named) {
+        fail("uncited_superlative", where, shown, `"${t.match}" in a sentence that names a product or company; cite a fact that says so or remove it`);
+      }
     }
-  }
+  };
+
+  // The title and meta description cannot carry citations. A plain count ("7 steps") is fine there.
+  scan("Title", draft.title, draft.title, { titleCase: true, plainNumbers: false });
+  scan("Meta description", draft.metaDescription, draft.metaDescription, { plainNumbers: false });
 
   (draft.blocks ?? []).forEach((block, i) => {
     const where = `Block ${i + 1} (${block.kind})`;
@@ -71,13 +84,21 @@ export function checkClaims(draft: Draft, facts: Fact[], exempt: string | string
     // What is left once the cited sentences are taken out must need no citation.
     const rest = without(block.text, inText);
     if (rest.trim()) prose.push(rest);
-    for (const t of mustCite(rest, keyword)) {
-      fail(
-        t.kind === "number" ? "uncited_number" : "uncited_superlative",
-        where,
-        block.text,
-        `"${t.match}" is outside any cited claim; cite a fact for that sentence or remove it`,
-      );
+    const covered = inText.map(normalize);
+    for (const sentence of sentences(block.text)) {
+      const n = normalize(sentence);
+      if (covered.some((c) => c.includes(n))) continue; // the whole sentence is a cited claim
+      // Only the uncited part of a sentence is scanned, but the whole sentence says what it names.
+      const uncited = covered.reduce((t, c) => t.split(c).join(" "), n);
+      if (!uncited.trim()) continue;
+      const named = namesSomething(sentence, known, { titleCase: block.kind === "h2" || block.kind === "h3" });
+      for (const t of mustCite(uncited, keyword)) {
+        if (t.kind === "number") {
+          fail("uncited_number", where, sentence, `"${t.match}" is outside any cited claim; cite a fact for that sentence or remove it`);
+        } else if (named) {
+          fail("uncited_superlative", where, sentence, `"${t.match}" in a sentence that names a product or company; cite a fact that says so or remove it`);
+        }
+      }
     }
   });
 

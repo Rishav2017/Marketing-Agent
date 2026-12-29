@@ -106,7 +106,7 @@ describe("draft node", () => {
 
 describe("claim check: code pass", () => {
   const fact = (id: string, evidence: string, value?: string): Fact => ({
-    id, statement: evidence, value, sourceType: "competitor_page", sourceUrl: "https://x.example/", evidence, retrievedAt: new Date().toISOString(),
+    id, statement: evidence, value, sourceType: "competitor_page", sourceUrl: "https://rork.example/", evidence, retrievedAt: new Date().toISOString(),
   });
   const facts = [fact("F1", "The Pro plan costs $1,000 per year"), fact("F2", "Setup takes 10 percent of the time"), fact("F3", "It is the fastest builder we tested")];
   const draftOf = (blocks: Block[], over: Partial<Draft> = {}): Draft => ({
@@ -145,21 +145,46 @@ describe("claim check: code pass", () => {
     expect(kinds([p("Tools such as Base44 and GPT-4 follow step 3 here.")])).toEqual([]); // names and numbering, not figures
   });
 
-  it("rejects superlatives and comparisons outside any cited claim, and allows them when cited", () => {
-    for (const s of ["It is the best tool around.", "This is the leading platform.", "It is faster than Bolt.", "It has more templates than any other builder.", "It is the most popular choice."]) {
+  it("rejects an uncited superlative or comparison about a named product, company or service", () => {
+    for (const s of [
+      "Many teams say Rork is the best tool around.", // capitalised name mid-sentence
+      "This makes RapidNative the leading platform.", // capital inside the word
+      "It is faster than Bolt.",
+      "It has more templates than any other builder, says rork.", // a site the research touched
+      "People call v0 the most popular choice.",
+    ]) {
       expect(kinds([p(s)]), s).toContain("uncited_superlative");
     }
-    const s = "It is the fastest builder in that test.";
+    const s = "It is the fastest builder that Bolt tested.";
     expect(kinds([p(s, [{ text: s, factIds: ["F3"] }])])).toEqual([]);
   });
 
-  it("does not trip on the target keyword itself, but does on the same word elsewhere", () => {
-    expect(kinds([p("This guide covers best app builder options.")], { title: "A guide to best app builder" }, "best app builder")).toEqual([]);
-    expect(kinds([p("This is the best choice.")], {}, "best app builder")).toEqual(["uncited_superlative"]);
+  it("lets rhetorical comparisons in advice pass", () => {
+    for (const s of [
+      "A persona works better than a job title.",
+      "The cheapest fix is the one you make before writing starts.",
+      "This is the fastest way to lose a reader.",
+      "A shared document is the simplest option. Pick the best fit for your team.",
+      "Short briefs are easier to follow than long ones, and SEO data helps more than guesswork.",
+    ]) {
+      expect(kinds([p(s)]), s).toEqual([]);
+    }
   });
 
-  it("rejects superlatives and prices in the title and meta description", () => {
-    expect(kinds([p("Advice.")], { title: "The fastest way to write a content brief" })).toEqual(["uncited_superlative"]);
+  it("still rejects a quantified comparison in advice, through the number rule", () => {
+    expect(kinds([p("A clear brief makes writing 40% faster than starting cold.")])).toEqual(["uncited_number"]);
+  });
+
+  it("does not treat the target keyword as a claim, even beside a named product", () => {
+    expect(kinds([p("Rork appears in most best app builder lists.")], { title: "A guide to best app builder" }, "best app builder")).toEqual([]);
+    expect(kinds([p("Rork is the best choice.")], {}, "best app builder")).toEqual(["uncited_superlative"]);
+  });
+
+  it("checks the title and meta description: prices, percentages and named superlatives", () => {
+    expect(kinds([p("Advice.")], { title: "Why Planning Is the Fastest Route" })).toEqual([]); // Title Case alone names nothing
+    expect(kinds([p("Advice.")], { title: "Why Rork Is the Fastest App Builder" })).toEqual(["uncited_superlative"]); // a site the research touched
+    expect(kinds([p("Advice.")], { title: "Why RapidNative Is the Fastest App Builder" })).toEqual(["uncited_superlative"]);
+    expect(kinds([p("Advice.")], { title: "The fastest way to write a content brief" })).toEqual([]);
     expect(kinds([p("Advice.")], { metaDescription: `Save 40% with this guide. ${"m".repeat(40)}` })).toEqual(["uncited_number"]);
     expect(kinds([p("Advice.")], { title: "7 steps to a content brief" })).toEqual([]);
   });

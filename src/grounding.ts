@@ -56,9 +56,60 @@ const COMPARISON =
 
 export type Trigger = { kind: "number" | "superlative"; match: string };
 
+/** Split prose into sentences. */
+export function sentences(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+}
+
+const NOT_NAMES = new Set([
+  "i", "google", "seo", "serp", "cms", "url", "faq", "ai", "api", "ui", "ux", "html", "css", "pdf", "roi", "kpi", "cta",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+]);
+const HOST_NOISE = new Set(["www", "blog", "docs", "app", "help", "support", "com", "org", "net", "io", "co", "dev", "ai", "example"]);
+
+/** Names worth recognising, taken from the sites the research touched ("rork.com" -> "rork"). */
+export function namesFromUrls(urls: (string | undefined)[]): string[] {
+  const out = new Set<string>();
+  for (const u of urls) {
+    if (!u) continue;
+    try {
+      for (const label of new URL(u).hostname.toLowerCase().split(".")) {
+        if (label.length >= 3 && !HOST_NOISE.has(label)) out.add(label);
+      }
+    } catch {
+      // not a URL
+    }
+  }
+  return [...out];
+}
+
 /**
- * Wording that must rest on a Fact: numbers, prices, percentages, dates,
- * superlatives and comparisons. `exempt` phrases (the target keyword and the
+ * Does this sentence name a product, company or service? True for a known
+ * name from the research, a token with a capital or digit inside it
+ * ("RapidNative", "Base44", "v0"), or a capitalised word that is not the
+ * first word of the sentence. Headings are often written in Title Case, so
+ * pass `titleCase` to skip that last test for them.
+ */
+export function namesSomething(sentence: string, known: string[] = [], opts: { titleCase?: boolean } = {}): boolean {
+  const lower = normalize(sentence);
+  if (known.some((n) => new RegExp(`(?<![a-z0-9])${n.replace(/[^a-z0-9]/g, "\\$&")}(?![a-z0-9])`).test(lower))) return true;
+
+  const words = sentence.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")).filter(Boolean);
+  return words.some((w, i) => {
+    if (NOT_NAMES.has(w.toLowerCase()) || /^[A-Z]{2,5}s?$/.test(w)) return false;
+    if (/^[A-Za-z]+[a-z][A-Z]/.test(w) || /^[A-Za-z]+\d|^[a-z]\d/.test(w)) return true; // RapidNative, Base44, v0
+    if (opts.titleCase || i === 0) return false;
+    // A capitalised word mid-sentence, unless it merely opens a quote or follows a colon.
+    const prev = sentence.split(/\s+/)[i - 1] ?? "";
+    return /^[A-Z][a-z]/.test(w) && !/[:"“(]$/.test(prev) && !/^["“(]/.test(sentence.split(/\s+/)[i] ?? "");
+  });
+}
+
+/**
+ * Wording that may need a Fact: numbers, prices, percentages and dates always
+ * do; superlatives and comparisons do when the sentence names a product,
+ * company or service (the caller decides that with namesSomething). `exempt` phrases (the target keyword and the
  * keywords the brief asks for) are ignored wherever they appear, so a keyword
  * such as "best app builder" does not trip the rule by itself.
  */

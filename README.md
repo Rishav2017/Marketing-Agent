@@ -1,0 +1,94 @@
+# Markie: SEO article pipeline
+
+One durable pipeline: topic + keyword in, published article out, with a human approval in the middle.
+
+```
+research -> brief -> draft -> checks -> [approval pause] -> publish -> track
+```
+
+## Run it locally
+
+Needs Node 20.9+, pnpm, Docker and the Supabase CLI.
+
+```bash
+pnpm install
+supabase start            # Postgres + Auth; applies supabase/migrations
+cp .env.example .env.local   # fill in from `supabase status`
+pnpm seed:user            # creates the login from SEED_USER_EMAIL / SEED_USER_PASSWORD
+pnpm dev
+```
+
+Sign in, start a run, wait for "Approval needed", approve.
+
+`MARKIE_MODEL_PROVIDER` picks the model (restart `pnpm dev` after changing it):
+
+| Value | What runs |
+| --- | --- |
+| `fake` | A scripted model. No key, instant, canned text. |
+| `claudecode` | Every model call shells out to `claude -p`, using this machine's Claude Code login. Claude Code's own tools, MCP servers, settings and CLAUDE.md are switched off, so it acts as a plain model and the research agent still only has the pipeline's three tools. Slow: a run takes a few minutes. |
+| `anthropic` | The Anthropic API. Needs `ANTHROPIC_API_KEY`. |
+ The stub CMS writes each published post to `.stub-cms/`.
+
+`MARKIE_RESEARCH_PROVIDER` picks the research data:
+
+| Value | What runs |
+| --- | --- |
+| `stub` | Fake SERP, keyword and page data. |
+| `dataforseo` | Real data from DataForSEO: Google SERP, keyword volume and difficulty, related keywords, and competitor page content. Needs `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` (the API credentials from app.dataforseo.com/api-access). The market is set by `MARKIE_SEO_LOCATION_CODE` and `MARKIE_SEO_LANGUAGE_CODE`. |
+
+### Google (Search Console and Analytics)
+
+Each org connects one Google account at `/google`; access is read-only and the refresh token is stored encrypted.
+To enable it:
+
+1. In Google Cloud Console, create a project and enable the **Google Search Console API**, **Google Analytics Data API**
+   and **Google Analytics Admin API**.
+2. Configure the OAuth consent screen (External). While it is in "Testing", add each Google account that should be
+   able to connect as a test user.
+3. Create an OAuth client of type **Web application** with the redirect URI
+   `http://localhost:3000/connect/google/callback` (in production: `<MARKIE_APP_URL>/connect/google/callback`).
+4. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, set `MARKIE_ENCRYPTION_KEY`
+   (`openssl rand -base64 32`), and restart the server.
+
+To check DataForSEO credentials and see real output:
+
+```bash
+MARKIE_LIVE_DATAFORSEO=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/dataforseo.test.ts -t live
+```
+
+```bash
+pnpm test        # unit tests, then the workflow integration test on the real durable runtime
+pnpm typecheck
+```
+
+## How it is put together
+
+| Where | What |
+| --- | --- |
+| `workflows/seo-article.ts` | The spine. Fixed order of durable steps; the approval is a workflow hook the run suspends on. |
+| `src/nodes/` | One pure function per node, dependencies passed in. Testable without the runtime. |
+| `src/nodes/research.ts` | The only agent: a `ToolLoopAgent` with three read-only tools, a step cap and a cost cap. |
+| `src/nodes/publish.ts` | Outbox + idempotency key. The only code that touches the CMS. |
+| `src/model.ts`, `src/model-claude-code.ts` | Model selection by env, and the `claude -p` provider. |
+| `src/tools/` | Research tools (stub and DataForSEO) and the stub CMS. |
+| `src/run-node.ts`, `src/budget.ts` | Budget gate, trace span and ledger row around every node. |
+| `src/db/client.ts` | Every query runs as the `markie_app` role with `app.org_id` set, so RLS always applies. |
+| `workflows/seo-audit.ts`, `src/audit/`, `src/tools/crawler.ts` | Site audit: crawl, checks, issue catalogue, health score. |
+| `src/google/`, `app/connect/google/` | Google connection: OAuth, encrypted token storage, Search Console and Analytics clients. |
+| `supabase/migrations/` | Schema. Every table has `org_id` with RLS enabled and forced. |
+| `app/` | Login, run list, run page with the approve / reject form. |
+
+Rules worth keeping:
+
+- Research never gets the CMS, and the publish step never gets a model or research tools.
+- Fetched page content is data. The research agent can only fetch URLs from the SERP or the user's
+  competitor list, and its only output is a schema-validated dossier with length-capped fields.
+- A run publishes at most once: `outbox` has a unique `(org_id, idempotency_key)` and the CMS call
+  carries the same key.
+- A run stops with status `halted` when it exceeds `MARKIE_MAX_MODEL_STEPS` or `MARKIE_MAX_COST_USD`.
+
+## Not built yet
+
+- A real CMS: publishing still goes to the stub.
+- DataForSEO request costs are not counted in the run budget, which covers model usage only.
+- Traces go to whatever `OTEL_EXPORTER_OTLP_ENDPOINT` points at; nothing is configured locally.

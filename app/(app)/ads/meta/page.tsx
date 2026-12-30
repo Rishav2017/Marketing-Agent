@@ -14,7 +14,7 @@ import { plansToday, type PlanRow } from "@/src/ads/run";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 import { loadSource } from "@/src/social/run";
-import { AdsTabs } from "../tabs";
+import { AdSteps, AdsTabs, PlanStatus } from "../tabs";
 
 export const metadata = { title: "Meta ads" };
 export const dynamic = "force-dynamic";
@@ -123,6 +123,9 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
       {params.error && ERRORS[params.error] && <p className="card warn">{ERRORS[params.error]}</p>}
       {!params.error && params.done && done[params.done] && <p className="card ok-note">{done[params.done]}</p>}
 
+      <div className="ads-layout">
+        <div className="ads-main">
+
       {!d.source ? (
         <section className="card cta">
           <div>
@@ -134,15 +137,16 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
           </Link>
         </section>
       ) : (
-        <section className="card">
-          <div className="card-head">
+        <details className="card ads-new" open={!open}>
+          <summary className="card-head">
             <div>
               <h2>Plan a Facebook and Instagram ad</h2>
               <span className="muted small">
                 Written for {d.source.product.name} · {left} of {adsDailyPlans} ad plans left today (shared with Google Search)
               </span>
             </div>
-          </div>
+            <span className="ads-new-toggle" aria-hidden="true" />
+          </summary>
           <form action={startMetaAdsPlan} className="li-form">
             <div className="ads-two">
               <label className="li-about">
@@ -186,63 +190,9 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
               <button disabled={Boolean(running) || left === 0}>{running ? "Writing…" : "Write the ad"}</button>
             </div>
           </form>
-        </section>
+        </details>
       )}
 
-
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h2>Meta ad account</h2>
-            <span className="muted small">
-              {!meta
-                ? "Not set up on this server yet. You can still write and approve a plan."
-                : d.conn?.state === "choosing"
-                  ? "Signed in. Choose the ad account campaigns are created in and the Page the ads run as."
-                  : conn
-                    ? `${conn.accountName}${conn.practice ? "" : ` · ${conn.accountId}`}${conn.currency ? ` · ${conn.currency}` : ""} · ads run as ${conn.pageName} · connected ${ago(conn.connectedAt)}`
-                    : "Connect to create an approved plan in your ad account as a paused campaign. Markie cannot switch a campaign on."}
-            </span>
-          </div>
-          {meta && (
-            <div className="row">
-              {conn?.practice && <span className="chip medium">Practice, not Meta</span>}
-              {(!conn || conn.invalid) && d.conn?.state !== "choosing" && (
-                <a className="button" href="/connect/meta-ads">
-                  {conn?.invalid ? "Connect again" : meta.practice ? "Connect (practice)" : "Connect Meta Ads"}
-                </a>
-              )}
-              {d.conn && (
-                <form action={disconnectMetaAds}>
-                  <button className="mini quiet">{d.conn.state === "choosing" ? "Cancel" : "Disconnect"}</button>
-                </form>
-              )}
-            </div>
-          )}
-        </div>
-        {conn?.invalid && <p className="post-alert">Meta no longer accepts the saved sign-in (it lasts about 60 days). Connect again to check, create or continue.</p>}
-        {meta && d.conn?.state === "choosing" && (
-          <form action={chooseMetaAdsAssets} className="ads-accounts">
-            <strong className="small">Ad account</strong>
-            {d.conn.accounts.map((a, i) => (
-              <label key={a.id}>
-                <input type="radio" name="accountId" value={a.id} defaultChecked={i === 0} />
-                <span>
-                  {a.name} <span className="muted small">· {a.id}{a.currency ? ` · ${a.currency}` : ""}</span>
-                </span>
-              </label>
-            ))}
-            <strong className="small">Facebook Page the ads run as</strong>
-            {d.conn.pages.map((p, i) => (
-              <label key={p.id}>
-                <input type="radio" name="pageId" value={p.id} defaultChecked={i === 0} />
-                <span>{p.name}</span>
-              </label>
-            ))}
-            <button className="mini">Use these</button>
-          </form>
-        )}
-      </section>
 
       {running && (
         <section className="card">
@@ -261,15 +211,15 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
           <section className="card">
             <div className="card-head">
               <div>
-                <h2>{plan.campaign_name}</h2>
+                <h2 className="ads-title">
+                  {plan.campaign_name} <PlanStatus review={plan.review} sendStatus={plan.send_status} />
+                </h2>
                 <span className="muted small">
                   For <a href={plan.page_url} target="_blank" rel="noopener noreferrer">{plan.page_url}</a> · made {ago(plan.created_at)} ·{" "}
                   {plan.review === "approved" ? `approved by ${plan.decided_by ?? "you"}` : "draft, not approved"}
                 </span>
               </div>
-              {plan.send_status ? (
-                <span className="chip">{plan.send_status === "sent" ? "Sent" : "Being created"}</span>
-              ) : plan.review === "approved" ? (
+              {plan.send_status ? null : plan.review === "approved" ? (
                 <form action={setMetaAdPlanReview.bind(null, plan.id, "draft")}>
                   <button className="mini quiet">Back to draft</button>
                 </form>
@@ -279,6 +229,7 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
                 </form>
               )}
             </div>
+            <AdSteps approved={plan.review === "approved"} checked={checked} sendStatus={plan.send_status} platform="Meta" />
             <div className="dash-facts ads-facts">
               <div>
                 <strong>{money(Number(plan.daily_budget))}</strong>
@@ -418,7 +369,16 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
               </div>
             )}
 
-            <div className="ads-send">
+            <div className="ads-send meta-image">
+              {imageSrc ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a private, per-organisation image served by a route, not a static asset
+                <img className="meta-thumb" src={imageSrc} alt="The ad’s image" />
+              ) : (
+                <div className="meta-thumb empty muted small" aria-hidden="true">
+                  4:5
+                </div>
+              )}
+              <div className="meta-image-body">
               <strong>The image</strong>
               {open.image ? (
                 <p className="small muted">
@@ -435,16 +395,31 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
               <p className="small muted">
                 JPG or PNG, at least {IMAGE.minWidth} pixels wide, up to {MB} MB. Meta recommends 4:5 (1440 × 1800) for the feed. Use an image you have the right to advertise with.
               </p>
+              </div>
             </div>
           </section>
 
+          <div className="meta-gallery-head">
+            <h2>Ad variations</h2>
+            <span className="muted small">
+              {open.ads.length} to compare. Each preview is a sketch of the Facebook feed, not Meta’s own preview; the Page name will be the Facebook Page you connect.
+            </span>
+          </div>
+          <div className="meta-gallery">
           {open.ads.map((ad) => (
-            <section key={ad.id} className="card">
+            <section key={ad.id} className="card meta-variation">
               <div className="card-head">
                 <div>
-                  <h2>Variation {ad.position}</h2>
+                  <h2 className="ads-title">
+                    <span className="ads-num" aria-hidden="true">
+                      {ad.position}
+                    </span>
+                    Variation {ad.position}
+                  </h2>
                   <span className="muted small">
-                    Primary text {[...ad.primary_text].length} characters (Meta recommends {PRIMARY_RECOMMENDED.min} to {PRIMARY_RECOMMENDED.max}) · headline {[...ad.headline].length}/{HEADLINE_RECOMMENDED}
+                    <span title={`Meta recommends ${PRIMARY_RECOMMENDED.min} to ${PRIMARY_RECOMMENDED.max} characters of primary text and up to ${HEADLINE_RECOMMENDED} for the headline`}>
+                      Text {[...ad.primary_text].length} of {PRIMARY_RECOMMENDED.min} to {PRIMARY_RECOMMENDED.max} · headline {[...ad.headline].length}/{HEADLINE_RECOMMENDED}
+                    </span>
                     {ad.edited && " · edited by you"}
                   </span>
                 </div>
@@ -463,11 +438,15 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
               )}
               <div className="ads-cols">
                 <div>
-                  <h3>Roughly how it looks in the feed</h3>
                   <div className="meta-preview">
                     <div className="meta-preview-head">
-                      <strong>{d.source?.product.name ?? "Your Page"}</strong>
-                      <span className="muted small">Sponsored</span>
+                      <span className="meta-preview-avatar" aria-hidden="true">
+                        {(d.source?.product.name ?? "Y").slice(0, 1).toUpperCase()}
+                      </span>
+                      <div>
+                        <strong>{d.source?.product.name ?? "Your Page"}</strong>
+                        <span className="muted small">Sponsored</span>
+                      </div>
                     </div>
                     <p className="meta-preview-text">{ad.primary_text}</p>
                     {imageSrc ? (
@@ -484,8 +463,12 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
                       </div>
                       <span className="meta-preview-button">{button}</span>
                     </div>
+                    <div className="meta-preview-actions muted small" aria-hidden="true">
+                      <span>Like</span>
+                      <span>Comment</span>
+                      <span>Share</span>
+                    </div>
                   </div>
-                  <p className="small muted">A sketch, not Meta’s own preview. The Page name will be the Facebook Page you connect later.</p>
                 </div>
                 <form action={saveMetaAd.bind(null, ad.id, back)} className="ads-edit">
                   <h3>Edit the text</h3>
@@ -506,15 +489,74 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
               </div>
             </section>
           ))}
+          </div>
         </>
       )}
 
+        </div>
+        <aside className="ads-rail">
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>
+              <span className={`ads-dot${conn && !conn.invalid ? " on" : ""}`} aria-hidden="true" />
+              Meta ad account
+            </h2>
+            <span className="muted small">
+              {!meta
+                ? "Not set up on this server yet. You can still write and approve a plan."
+                : d.conn?.state === "choosing"
+                  ? "Signed in. Choose the ad account campaigns are created in and the Page the ads run as."
+                  : conn
+                    ? `${conn.accountName}${conn.practice ? "" : ` · ${conn.accountId}`}${conn.currency ? ` · ${conn.currency}` : ""} · ads run as ${conn.pageName} · connected ${ago(conn.connectedAt)}`
+                    : "Connect to create an approved plan in your ad account as a paused campaign. Markie cannot switch a campaign on."}
+            </span>
+          </div>
+          {meta && (
+            <div className="row">
+              {conn?.practice && <span className="chip medium">Practice, not Meta</span>}
+              {(!conn || conn.invalid) && d.conn?.state !== "choosing" && (
+                <a className="button" href="/connect/meta-ads">
+                  {conn?.invalid ? "Connect again" : meta.practice ? "Connect (practice)" : "Connect Meta Ads"}
+                </a>
+              )}
+              {d.conn && (
+                <form action={disconnectMetaAds}>
+                  <button className="mini quiet">{d.conn.state === "choosing" ? "Cancel" : "Disconnect"}</button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+        {conn?.invalid && <p className="post-alert">Meta no longer accepts the saved sign-in (it lasts about 60 days). Connect again to check, create or continue.</p>}
+        {meta && d.conn?.state === "choosing" && (
+          <form action={chooseMetaAdsAssets} className="ads-accounts">
+            <strong className="small">Ad account</strong>
+            {d.conn.accounts.map((a, i) => (
+              <label key={a.id}>
+                <input type="radio" name="accountId" value={a.id} defaultChecked={i === 0} />
+                <span>
+                  {a.name} <span className="muted small">· {a.id}{a.currency ? ` · ${a.currency}` : ""}</span>
+                </span>
+              </label>
+            ))}
+            <strong className="small">Facebook Page the ads run as</strong>
+            {d.conn.pages.map((p, i) => (
+              <label key={p.id}>
+                <input type="radio" name="pageId" value={p.id} defaultChecked={i === 0} />
+                <span>{p.name}</span>
+              </label>
+            ))}
+            <button className="mini">Use these</button>
+          </form>
+        )}
+      </section>
       {d.plans.length > 0 && (
         <section className="card">
           <h2>Recent plans</h2>
           <ul className="lib">
             {d.plans.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className={p.id === open?.plan.id ? "current" : undefined}>
                 {p.status === "completed" ? <Link href={`/ads/meta?plan=${p.id}`}>{p.page_url}</Link> : <span>{p.page_url}</span>}
                 <div className="lib-meta">
                   <span className="chip">{p.status === "completed" ? (p.review === "approved" ? "Approved" : "Draft") : p.status === "failed" ? "Did not finish" : "In progress"}</span>
@@ -525,6 +567,8 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
           </ul>
         </section>
       )}
+        </aside>
+      </div>
     </>
   );
 }

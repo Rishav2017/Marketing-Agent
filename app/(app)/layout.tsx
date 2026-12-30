@@ -22,7 +22,7 @@ const CHANNELS: Record<string, { label: string; href: string; match?: string[]; 
   "ads-plan": { label: "Ads", href: "/ads", icon: "megaphone" },
 };
 /** Channels shown with their own logo instead of a line icon. */
-const LOGOS: Record<string, string> = { "reddit-threads": "/reddit.svg", "linkedin-posts": "/linkedin.svg", "facebook-posts": "/facebook.svg" };
+const LOGOS: Record<string, string> = { "reddit-threads": "/reddit.svg", "linkedin-posts": "/linkedin.svg", "facebook-posts": "/facebook.svg", "ads-plan": "/ads.svg" };
 const ORDER = Object.keys(CHANNELS);
 /** Agents that live behind the single SEO link, not in the channel list. */
 const IN_SEO_GROUP = ["seo-audit", "seo-domain", "seo-positions"];

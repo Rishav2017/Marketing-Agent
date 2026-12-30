@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { checkAdPlan, chooseGoogleAdsAccount, disconnectGoogleAds, refreshAdResults, removeAdGroup, removeAdKeyword, saveAdGroup, sendAdPlan, setAdPlanReview, settleAdPlan, startAdsPlan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
-import { AdsTabs } from "./tabs";
+import { AdSteps, AdsTabs, PlanStatus } from "./tabs";
 import { ago, PageHeader } from "@/app/ui";
 import { COUNTRIES, isCountry } from "@/src/ads/google/campaign";
 import { getConnection, showAccountId } from "@/src/ads/google/connect";
@@ -64,6 +64,14 @@ const PRACTICE_DONE: Record<string, string> = {
   sent: "Practice send recorded. Nothing was created in Google Ads.",
 };
 const STEP: Record<string, string> = { queued: "Starting…", researching: "Looking up what people search for and what a click costs…", writing: "Sorting keywords into ad groups and writing the ads…" };
+/** The site an ad points at, as a search result would show it. */
+const siteOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default async function AdsPage({ searchParams }: { searchParams: Promise<{ plan?: string; error?: string; done?: string }> }) {
@@ -108,6 +116,9 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       {params.error && ERRORS[params.error] && <p className="card warn">{ERRORS[params.error]}</p>}
       {!params.error && params.done && done[params.done] && <p className="card ok-note">{done[params.done]}</p>}
 
+      <div className="ads-layout">
+        <div className="ads-main">
+
       {!d.source ? (
         <section className="card cta">
           <div>
@@ -119,15 +130,16 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           </Link>
         </section>
       ) : (
-        <section className="card">
-          <div className="card-head">
+        <details className="card ads-new" open={!open}>
+          <summary className="card-head">
             <div>
               <h2>Plan a Search campaign</h2>
               <span className="muted small">
                 Written for {d.source.product.name} · {left} of {adsDailyPlans} plans left today
               </span>
             </div>
-          </div>
+            <span className="ads-new-toggle" aria-hidden="true" />
+          </summary>
           <form action={startAdsPlan} className="li-form">
             <div className="ads-two">
               <label className="li-about">
@@ -162,56 +174,9 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
               <button disabled={Boolean(running) || left === 0}>{running ? "Planning…" : "Plan campaign"}</button>
             </div>
           </form>
-        </section>
+        </details>
       )}
 
-
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h2>Google Ads account</h2>
-            <span className="muted small">
-              {!google
-                ? "Not set up on this server yet. You can still download a plan and import it yourself."
-                : d.conn?.state === "choosing"
-                  ? "Signed in. Choose the account campaigns should be created in."
-                  : conn
-                    ? `${conn.accountName}${conn.practice ? "" : ` · ${showAccountId(conn.accountId)}`}${conn.currency ? ` · ${conn.currency}` : ""} · connected ${ago(conn.connectedAt)}`
-                    : "Connect to create an approved plan in your account as a paused campaign. Markie cannot switch a campaign on."}
-            </span>
-          </div>
-          {google && (
-            <div className="row">
-              {conn?.practice && <span className="chip medium">Practice, not Google Ads</span>}
-              {conn?.test && <span className="chip">Test account</span>}
-              {(!conn || conn.invalid) && d.conn?.state !== "choosing" && (
-                <a className="button" href="/connect/google-ads">
-                  {conn?.invalid ? "Connect again" : google.practice ? "Connect (practice)" : "Connect Google Ads"}
-                </a>
-              )}
-              {d.conn && (
-                <form action={disconnectGoogleAds}>
-                  <button className="mini quiet">{d.conn.state === "choosing" ? "Cancel" : "Disconnect"}</button>
-                </form>
-              )}
-            </div>
-          )}
-        </div>
-        {conn?.invalid && <p className="post-alert">Google no longer accepts the saved sign-in. Connect again to check or send a plan.</p>}
-        {google && d.conn?.state === "choosing" && (
-          <form action={chooseGoogleAdsAccount} className="ads-accounts">
-            {d.conn.choices.map((c, i) => (
-              <label key={c.id}>
-                <input type="radio" name="accountId" value={c.id} defaultChecked={i === 0} />
-                <span>
-                  {c.name} <span className="muted small">· {showAccountId(c.id)}{c.currency ? ` · ${c.currency}` : ""}{c.test ? " · test account" : ""}</span>
-                </span>
-              </label>
-            ))}
-            <button className="mini">Use this account</button>
-          </form>
-        )}
-      </section>
 
       {running && (
         <section className="card">
@@ -230,7 +195,9 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           <section className="card">
             <div className="card-head">
               <div>
-                <h2>{open.plan.campaign_name}</h2>
+                <h2 className="ads-title">
+                  {open.plan.campaign_name} <PlanStatus review={open.plan.review} sendStatus={open.plan.send_status} />
+                </h2>
                 <span className="muted small">
                   For <a href={open.plan.page_url} target="_blank" rel="noopener noreferrer">{open.plan.page_url}</a> · made {ago(open.plan.created_at)} ·{" "}
                   {open.plan.review === "approved" ? `approved by ${open.plan.decided_by ?? "you"}` : "draft, not approved"}
@@ -253,6 +220,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                 )}
               </div>
             </div>
+            <AdSteps approved={open.plan.review === "approved"} checked={checked} sendStatus={open.plan.send_status} platform="Google Ads" />
             <div className="dash-facts ads-facts">
               <div>
                 <strong>{money(Number(open.plan.daily_budget))}</strong>
@@ -414,7 +382,12 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
             <section key={g.id} className="card ads-group">
               <div className="card-head">
                 <div>
-                  <h2>{g.name}</h2>
+                  <h2 className="ads-title">
+                    <span className="ads-num" aria-hidden="true">
+                      {g.position}
+                    </span>
+                    {g.name}
+                  </h2>
                   <span className="muted small">
                     Ad group {g.position} · {g.keywords.length} keywords · {g.headlines.length} headlines · {g.descriptions.length} descriptions
                     {g.edited && " · edited by you"}
@@ -437,7 +410,8 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
               <div className="ads-cols">
                 <div>
                   <h3>Keywords</h3>
-                  <table className="ads-table">
+                  <div className="ads-scroll">
+<table className="ads-table ads-keywords">
                     <thead>
                       <tr>
                         <th>Keyword</th>
@@ -451,7 +425,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                         <tr key={k.keyword}>
                           <td>{k.keyword}</td>
                           <td className="num">{k.volume.toLocaleString("en-US")}</td>
-                          <td className="num">{typeof k.cpc === "number" ? `$${money(k.cpc)}` : "n/a"}</td>
+                          <td className="num">{typeof k.cpc === "number" ? `$${money(k.cpc)}` : <span className="muted">n/a</span>}</td>
                           <td className="num">
                             <form action={removeAdKeyword.bind(null, g.id, k.keyword, back)}>
                               <button className="linkish" disabled={g.keywords.length === 1} aria-label={`Remove ${k.keyword}`}>
@@ -463,11 +437,21 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                       ))}
                     </tbody>
                   </table>
+</div>
                 </div>
                 <div>
                   <h3>The ad</h3>
-                  <p className="small muted">Google shows up to three headlines and two descriptions at a time, in combinations it tests.</p>
-                  <ul className="ads-lines">
+                  <div className="serp-preview" aria-label="One way this ad could look in Google Search">
+                    <div className="serp-preview-site">
+                      <strong>Sponsored</strong>
+                      <span className="muted small">{siteOf(open.plan.page_url)}</span>
+                    </div>
+                    <div className="serp-preview-title">{g.headlines.slice(0, 3).join(" | ")}</div>
+                    <p className="small">{g.descriptions.slice(0, 2).join(" ")}</p>
+                  </div>
+                  <p className="small muted">A sketch of one combination. Google shows up to three headlines and two descriptions at a time, in combinations it tests.</p>
+                  <h4 className="ads-sub">Headlines</h4>
+                  <ul className="ads-lines heads">
                     {g.headlines.map((h) => (
                       <li key={h}>
                         <span>{h}</span>
@@ -477,6 +461,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                       </li>
                     ))}
                   </ul>
+                  <h4 className="ads-sub">Descriptions</h4>
                   <ul className="ads-lines desc">
                     {g.descriptions.map((t) => (
                       <li key={t}>
@@ -519,12 +504,63 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         </>
       )}
 
+        </div>
+        <aside className="ads-rail">
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>
+              <span className={`ads-dot${conn && !conn.invalid ? " on" : ""}`} aria-hidden="true" />
+              Google Ads account
+            </h2>
+            <span className="muted small">
+              {!google
+                ? "Not set up on this server yet. You can still download a plan and import it yourself."
+                : d.conn?.state === "choosing"
+                  ? "Signed in. Choose the account campaigns should be created in."
+                  : conn
+                    ? `${conn.accountName}${conn.practice ? "" : ` · ${showAccountId(conn.accountId)}`}${conn.currency ? ` · ${conn.currency}` : ""} · connected ${ago(conn.connectedAt)}`
+                    : "Connect to create an approved plan in your account as a paused campaign. Markie cannot switch a campaign on."}
+            </span>
+          </div>
+          {google && (
+            <div className="row">
+              {conn?.practice && <span className="chip medium">Practice, not Google Ads</span>}
+              {conn?.test && <span className="chip">Test account</span>}
+              {(!conn || conn.invalid) && d.conn?.state !== "choosing" && (
+                <a className="button" href="/connect/google-ads">
+                  {conn?.invalid ? "Connect again" : google.practice ? "Connect (practice)" : "Connect Google Ads"}
+                </a>
+              )}
+              {d.conn && (
+                <form action={disconnectGoogleAds}>
+                  <button className="mini quiet">{d.conn.state === "choosing" ? "Cancel" : "Disconnect"}</button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+        {conn?.invalid && <p className="post-alert">Google no longer accepts the saved sign-in. Connect again to check or send a plan.</p>}
+        {google && d.conn?.state === "choosing" && (
+          <form action={chooseGoogleAdsAccount} className="ads-accounts">
+            {d.conn.choices.map((c, i) => (
+              <label key={c.id}>
+                <input type="radio" name="accountId" value={c.id} defaultChecked={i === 0} />
+                <span>
+                  {c.name} <span className="muted small">· {showAccountId(c.id)}{c.currency ? ` · ${c.currency}` : ""}{c.test ? " · test account" : ""}</span>
+                </span>
+              </label>
+            ))}
+            <button className="mini">Use this account</button>
+          </form>
+        )}
+      </section>
       {d.plans.length > 0 && (
         <section className="card">
           <h2>Recent plans</h2>
           <ul className="lib">
             {d.plans.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className={p.id === open?.plan.id ? "current" : undefined}>
                 {p.status === "completed" ? <Link href={`/ads?plan=${p.id}`}>{p.page_url}</Link> : <span>{p.page_url}</span>}
                 <div className="lib-meta">
                   <span className="chip">{p.status === "completed" ? (p.review === "approved" ? "Approved" : "Draft") : p.status === "failed" ? "Did not finish" : "In progress"}</span>
@@ -535,6 +571,8 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           </ul>
         </section>
       )}
+        </aside>
+      </div>
     </>
   );
 }

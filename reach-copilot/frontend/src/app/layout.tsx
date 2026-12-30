@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { Suspense, type ReactNode } from "react";
 import { sidebarScript } from "@/components/shell/sidebar-script";
 import { linkTokenScript } from "@/lib/auth/link-token-script";
+import { isDemoSite } from "@/lib/demo-site";
 import { themeScript } from "@/lib/theme-script";
 import { latin, latinExt } from "./fonts";
 import "./globals.css";
@@ -10,6 +11,7 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: { default: "Reach Copilot", template: "%s | Reach Copilot" },
+  ...(isDemoSite() && { robots: { index: false, follow: false } }),
   description: "Find conversations your product can help with, and reply as yourself.",
 };
 

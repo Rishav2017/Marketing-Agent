@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { isDemoSite } from "@/lib/demo-site";
+import { DemoBar } from "./demo-bar";
 
 interface ShellFrameProps {
   sidebar?: ReactNode;
@@ -26,6 +28,7 @@ export function ShellFrame({ sidebar, topBar, children }: ShellFrameProps) {
         >
           {topBar}
         </header>
+        {isDemoSite() && <DemoBar />}
         <main
           id="content"
           tabIndex={-1}

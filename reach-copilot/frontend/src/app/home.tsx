@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { linkClass } from "@/components/ui/link-class";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { useSession, type CurrentUser } from "@/lib/auth/session";
+import { isDemoSite } from "@/lib/demo-site";
 
 /** Leads signed-in people to their organization, and tells others what this is. */
 export function Home() {
@@ -39,18 +40,40 @@ function Welcome() {
     <div className="flex flex-col gap-3">
       <h1 className="text-title font-semibold">Reach Copilot</h1>
       <p className="text-lead text-muted">
-        Finds conversations where people need what you make, and helps you write a useful reply.
-        You review it, post it yourself, and say who you work for.
+        Finds conversations where people need what you make, and helps you write a useful reply. You
+        review it, post it yourself, and say who you work for.
       </p>
-      <div className="mt-3 flex flex-wrap gap-3">
-        <Link href="/sign-up" className={buttonClass({ size: "lg" })}>
-          Create an account
-        </Link>
-        <Link href="/sign-in" className={buttonClass({ variant: "secondary", size: "lg" })}>
-          Sign in
-        </Link>
-      </div>
+      {isDemoSite() ? <OpenDemo /> : <SignUpOrIn />}
     </div>
+  );
+}
+
+function SignUpOrIn() {
+  return (
+    <div className="mt-3 flex flex-wrap gap-3">
+      <Link href="/sign-up" className={buttonClass({ size: "lg" })}>
+        Create an account
+      </Link>
+      <Link href="/sign-in" className={buttonClass({ variant: "secondary", size: "lg" })}>
+        Sign in
+      </Link>
+    </div>
+  );
+}
+
+function OpenDemo() {
+  return (
+    <>
+      <p className="text-muted">
+        This is a demo. Its company, threads and numbers are made up, and prepared texts stand in
+        for the AI. Everyone with the link shares it, so please enter nothing private.
+      </p>
+      <form action="/api/v1/demo" method="post" className="mt-3">
+        <button type="submit" className={buttonClass({ size: "lg" })}>
+          Open the demo
+        </button>
+      </form>
+    </>
   );
 }
 

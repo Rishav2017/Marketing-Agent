@@ -48,9 +48,16 @@ export type PlanRow = {
   remote_account_name: string | null;
   /** Meta: what has been created so far. */
   send_progress: Record<string, unknown> | null;
+  /** Results read back from the ad platform (stage 4). */
+  results_at: Date | null;
+  results_state: "paused" | "running" | "review" | "issues" | "removed" | null;
+  results_detail: string | null;
+  results_error: string | null;
+  results_via: "api" | "practice" | null;
 };
 export const PLAN_COLUMNS = `id, status, review, page_url, offer, conversion, daily_budget, match_type, campaign_name, seeds, keywords, negatives, error, decided_by, decided_at, created_at, network, cta,
-  country, max_cpc, checked_at, checked_customer, check_error, send_status, sent_via, sent_by, sent_at, send_error, remote_campaign, remote_customer, remote_account_name, send_progress`;
+  country, max_cpc, checked_at, checked_customer, check_error, send_status, sent_via, sent_by, sent_at, send_error, remote_campaign, remote_customer, remote_account_name, send_progress,
+  results_at, results_state, results_detail, results_error, results_via`;
 export type GroupRow = { id: string; plan_id: string; position: number; name: string; keywords: KeywordIdea[]; headlines: string[]; descriptions: string[]; checks: string[]; edited: boolean };
 export const GROUP_COLUMNS = `id, plan_id, position, name, keywords, headlines, descriptions, checks, edited`;
 

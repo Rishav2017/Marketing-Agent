@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { checkMetaAdPlan, chooseMetaAdsAssets, disconnectMetaAds, removeMetaAd, saveMetaAd, sendMetaAdPlan, setMetaAdPlanReview, settleMetaAdPlan, startMetaAdsPlan } from "@/app/actions";
+import { checkMetaAdPlan, chooseMetaAdsAssets, disconnectMetaAds, refreshMetaAdResults, removeMetaAd, saveMetaAd, sendMetaAdPlan, setMetaAdPlanReview, settleMetaAdPlan, startMetaAdsPlan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { ago, PageHeader } from "@/app/ui";
 import { getConnection } from "@/src/ads/meta/connect";
 import { imageNote } from "@/src/ads/meta/image";
+import { loadResults } from "@/src/ads/results";
+import { AdResults } from "../results";
 import { metaAdsSettings } from "@/src/ads/meta/oauth";
 import { CONTINUE_DAYS, type Progress } from "@/src/ads/meta/send";
 import { CTAS, DESCRIPTION_MAX, HEADLINE_MAX, HEADLINE_RECOMMENDED, IMAGE, isCta, isMetaCountry, META_COUNTRIES, PRIMARY_MAX, PRIMARY_RECOMMENDED } from "@/src/ads/meta/limits";
@@ -38,6 +40,10 @@ const ERRORS: Record<string, string> = {
   "connect-failed": "Meta was not connected: Facebook did not complete the sign-in. Try again.",
   "connect-no-accounts": "That Facebook sign-in has no active ad account to use.",
   "connect-no-pages": "That Facebook sign-in has no Facebook Page it may advertise for. An ad needs a Page to run as.",
+  "results-soon": "These results were read a few minutes ago. They can be read again 15 minutes after the last read.",
+  "results-account": "This campaign was created in a different ad account from the one connected now. Connect that account to read its results.",
+  "results-refused": "The ad platform refused the read. Its reason is shown on the plan. The last numbers are kept.",
+  "results-no-answer": "The ad platform did not answer. Nothing changed; try again in a minute.",
   "send-not-connected": "Connect a Meta ad account first.",
   "send-expired": "Meta no longer accepts the saved sign-in. Connect again, then continue.",
   "send-not-ready": "This plan is not ready to create: it has to be approved, then checked with Meta, with no changes in between.",
@@ -58,6 +64,7 @@ const DONE: Record<string, string> = {
   choose: "Signed in. Choose the ad account and the Page to use.",
   disconnected: "Meta is disconnected. Campaigns already created stay in Meta.",
   checked: "Meta checked the campaign and found no problems. Nothing has been created yet.",
+  results: "Results read.",
   sent: "The campaign is created, paused. It spends nothing until you switch it on in Meta Ads Manager.",
   settled: "Noted.",
   "gave-up": "The send is ended. Anything already created stays in Meta, paused: delete it in Ads Manager if you do not want it.",
@@ -79,7 +86,7 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
       `select id, status, review, page_url, campaign_name, error, created_at from ad_plans where network = 'meta' order by created_at desc limit 10`,
     );
     const wanted = params.plan && UUID.test(params.plan) ? params.plan : plans.find((p) => p.status === "completed")?.id;
-    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadMetaPlan(tx, wanted, CONTINUE_DAYS) : null, conn: await getConnection(tx) };
+    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadMetaPlan(tx, wanted, CONTINUE_DAYS) : null, conn: await getConnection(tx), results: wanted ? await loadResults(tx, wanted) : null };
   });
 
   const running = d.plans.find((p) => ["queued", "researching", "writing"].includes(p.status));
@@ -312,6 +319,18 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
                   </a>
                 )}
               </div>
+            )}
+            {plan.send_status === "sent" && d.results && (
+              <AdResults
+                plan={plan}
+                results={d.results}
+                platform="Meta"
+                clicksLabel="link clicks"
+                currency={plan.sent_via === "api" ? (conn?.currency ?? "") : ""}
+                canRefresh={Boolean(conn && !conn.invalid)}
+                refresh={refreshMetaAdResults.bind(null, plan.id)}
+                when={ago}
+              />
             )}
             {plan.send_status === "sending" && <p className="ads-send small muted">Creating in Meta… {stepsDone} of {stepsTotal} steps done.</p>}
             {(plan.send_status === "stopped" || plan.send_status === "unconfirmed") && (

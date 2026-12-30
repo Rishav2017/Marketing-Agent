@@ -7,9 +7,10 @@ export const META_ADS_STATE_COOKIE = "markie_meta_ads_state";
 /**
  * `ads_management` to create campaigns in the ad account; Meta lists `pages_show_list` and
  * `pages_read_engagement` as what it depends on (Permissions reference), and the Page list is
- * how the person picks the Page the ads run as.
+ * how the person picks the Page the ads run as. `ads_read` is what the Insights API names for
+ * reading results.
  */
-export const META_ADS_SCOPES = ["ads_management", "pages_show_list", "pages_read_engagement"];
+export const META_ADS_SCOPES = ["ads_management", "ads_read", "pages_show_list", "pages_read_engagement"];
 
 export type MetaAdsSettings = {
   /** The same Meta app as Facebook posting, with its own return address. */

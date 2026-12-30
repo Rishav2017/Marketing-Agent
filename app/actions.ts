@@ -26,6 +26,8 @@ import { googleAdsSettings } from "@/src/ads/google/oauth";
 import { checkPlan, sendPlan, settleSend } from "@/src/ads/google/send";
 import { adsSender } from "@/src/ads/google/sender";
 import { chooseAssets, removeConnection as removeMetaConnection } from "@/src/ads/meta/connect";
+import { refreshGoogleResults } from "@/src/ads/google/results";
+import { refreshMetaResults } from "@/src/ads/meta/results";
 import { checkMetaPlan, sendMetaPlan, settleMetaSend } from "@/src/ads/meta/send";
 import { metaSender } from "@/src/ads/meta/sender";
 import { removeMetaAd as removeMetaAdRow, saveMetaAd as saveMetaAdText, setMetaReview } from "@/src/ads/meta/run";
@@ -788,4 +790,30 @@ export async function settleMetaAdPlan(planId: string, outcome: string) {
   const result = await getDeps().db.withOrg(orgId, (tx) => settleMetaSend(tx, planId, outcome));
   revalidatePath("/ads/meta");
   redirect(result === "ok" ? `/ads/meta?plan=${planId}&done=${outcome === "sent" ? "settled" : "gave-up"}` : `/ads/meta?plan=${planId}&error=invalid-input`);
+}
+
+const RESULTS_ERRORS = { "not-found": "invalid-input", "too-soon": "results-soon", "not-connected": "send-not-connected", expired: "send-expired", "other-account": "results-account", refused: "results-refused", "no-answer": "results-no-answer" };
+
+/** Ads: read how a campaign Markie created in Google Ads is doing. Read-only. */
+export async function refreshAdResults(planId: string) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(planId)) redirect("/ads?error=invalid-input");
+  const to = (q: string) => `/ads?plan=${planId}&${q}`;
+  const sender = adsSender();
+  if (!sender) redirect(to("error=not-configured"));
+  const outcome = await refreshGoogleResults(sender.ctx, orgId, planId);
+  revalidatePath("/ads");
+  redirect(outcome === "ok" ? to("done=results") : to(`error=${RESULTS_ERRORS[outcome]}`));
+}
+
+/** Meta ads: read how a campaign Markie created in Meta is doing. Read-only. */
+export async function refreshMetaAdResults(planId: string) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(planId)) redirect("/ads/meta?error=invalid-input");
+  const to = (q: string) => `/ads/meta?plan=${planId}&${q}`;
+  const sender = metaSender();
+  if (!sender) redirect(to("error=not-configured"));
+  const outcome = await refreshMetaResults(sender.ctx, orgId, planId);
+  revalidatePath("/ads/meta");
+  redirect(outcome === "ok" ? to("done=results") : to(`error=${RESULTS_ERRORS[outcome]}`));
 }

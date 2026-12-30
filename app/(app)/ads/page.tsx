@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { checkAdPlan, chooseGoogleAdsAccount, disconnectGoogleAds, removeAdGroup, removeAdKeyword, saveAdGroup, sendAdPlan, setAdPlanReview, settleAdPlan, startAdsPlan } from "@/app/actions";
+import { checkAdPlan, chooseGoogleAdsAccount, disconnectGoogleAds, refreshAdResults, removeAdGroup, removeAdKeyword, saveAdGroup, sendAdPlan, setAdPlanReview, settleAdPlan, startAdsPlan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { AdsTabs } from "./tabs";
 import { ago, PageHeader } from "@/app/ui";
@@ -7,7 +7,9 @@ import { COUNTRIES, isCountry } from "@/src/ads/google/campaign";
 import { getConnection, showAccountId } from "@/src/ads/google/connect";
 import { googleAdsSettings } from "@/src/ads/google/oauth";
 import { adLength, DESCRIPTION_MAX, DESCRIPTIONS, HEADLINE_MAX, HEADLINES, MATCH_LABELS, MATCH_TYPES } from "@/src/ads/limits";
+import { loadResults } from "@/src/ads/results";
 import { estimateClicks, loadPlanWithGroups, plansToday, type PlanRow } from "@/src/ads/run";
+import { AdResults } from "./results";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 import { loadSource } from "@/src/social/run";
@@ -31,6 +33,10 @@ const ERRORS: Record<string, string> = {
   "connect-failed": "Google Ads was not connected: Google did not complete the sign-in. Try again.",
   "connect-no-accounts": "That Google sign-in has no active Google Ads account to use. Sign in with the Google account that manages your ads.",
   "connect-test-only": "Google has not yet allowed this app to use real Google Ads accounts, only test accounts. Sign in with a test account, or ask whoever runs this server to apply for access.",
+  "results-soon": "These results were read a few minutes ago. They can be read again 15 minutes after the last read.",
+  "results-account": "This campaign was created in a different ad account from the one connected now. Connect that account to read its results.",
+  "results-refused": "The ad platform refused the read. Its reason is shown on the plan. The last numbers are kept.",
+  "results-no-answer": "The ad platform did not answer. Nothing changed; try again in a minute.",
   "send-not-connected": "Connect Google Ads first.",
   "send-expired": "Google no longer accepts the saved sign-in. Connect Google Ads again. Nothing was created.",
   "send-not-ready": "This plan is not ready to send: it has to be approved, then checked with Google Ads, with no changes in between.",
@@ -48,6 +54,7 @@ const DONE: Record<string, string> = {
   "choose-account": "Signed in. Choose the Google Ads account to use.",
   disconnected: "Google Ads is disconnected. Campaigns already created stay in Google Ads.",
   checked: "Google Ads checked the plan and found no problems. Nothing has been created yet.",
+  results: "Results read.",
   sent: "The campaign is created, paused. It spends nothing until you switch it on in Google Ads.",
   settled: "Noted.",
 };
@@ -69,7 +76,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       `select id, status, review, page_url, campaign_name, error, created_at from ad_plans where network = 'google' order by created_at desc limit 10`,
     );
     const wanted = params.plan && UUID.test(params.plan) ? params.plan : plans.find((p) => p.status === "completed")?.id;
-    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadPlanWithGroups(tx, wanted) : null, conn: await getConnection(tx) };
+    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadPlanWithGroups(tx, wanted) : null, conn: await getConnection(tx), results: wanted ? await loadResults(tx, wanted) : null };
   });
 
   const running = d.plans.find((p) => ["queued", "researching", "writing"].includes(p.status));
@@ -290,6 +297,18 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                   </a>
                 )}
               </div>
+            )}
+            {plan && plan.send_status === "sent" && d.results && (
+              <AdResults
+                plan={plan}
+                results={d.results}
+                platform="Google Ads"
+                clicksLabel="clicks"
+                currency={plan.sent_via === "api" ? (conn?.currency ?? "") : ""}
+                canRefresh={Boolean(conn && !conn.invalid)}
+                refresh={refreshAdResults.bind(null, plan.id)}
+                when={ago}
+              />
             )}
             {plan && plan.send_status === "sending" && <p className="ads-send small muted">Sending to Google Ads…</p>}
             {plan && plan.send_status === "unconfirmed" && (

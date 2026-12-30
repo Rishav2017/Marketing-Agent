@@ -75,7 +75,7 @@ describe("the Meta ads sign-in and client", () => {
     const url = new URL(authUrl({ appId: "app-1", appSecret: "app-secret", redirectUri: "http://localhost:3000/connect/meta-ads/callback", version: "v27.0" }, "state-1"));
     expect(url.origin + url.pathname).toBe("https://www.facebook.com/v27.0/dialog/oauth");
     expect(url.searchParams.get("scope")).toBe(META_ADS_SCOPES.join(","));
-    expect(META_ADS_SCOPES).toEqual(["ads_management", "pages_show_list", "pages_read_engagement"]);
+    expect(META_ADS_SCOPES).toEqual(["ads_management", "ads_read", "pages_show_list", "pages_read_engagement"]);
     expect(url.searchParams.get("state")).toBe("state-1");
     expect(url.toString()).not.toContain("app-secret");
   });

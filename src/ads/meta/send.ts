@@ -30,13 +30,13 @@ export type Progress = { attempt: string; tries: Record<string, number>; campaig
 type Conn = { account_id: string; account_name: string | null; currency: string | null; page_id: string; token_enc: string; invalid: boolean };
 
 /** The connected account, or why there is none to use. A practice connection is no real account: outside practice mode it connects nothing. */
-async function findAccount(tx: Tx, ctx: MetaSendCtx): Promise<Conn | "not-connected" | "expired"> {
+export async function findAccount(tx: Tx, ctx: MetaSendCtx): Promise<Conn | "not-connected" | "expired"> {
   const [conn] = await tx.query<Conn>(`select account_id, account_name, currency, page_id, token_enc, invalid from meta_ads_connections where account_id is not null`);
   if (!conn) return "not-connected";
   if ((conn.account_id === PRACTICE_ACCOUNT) !== Boolean(ctx.practice)) return "not-connected";
   return conn.invalid ? "expired" : conn;
 }
-const tokenOf = (ctx: MetaSendCtx, conn: Conn) => (ctx.practice ? "practice" : decrypt(conn.token_enc, ctx.encryptionKey));
+export const tokenOf = (ctx: MetaSendCtx, conn: Conn) => (ctx.practice ? "practice" : decrypt(conn.token_enc, ctx.encryptionKey));
 const adsOf = (tx: Tx, planId: string) => tx.query<MetaAdRow>(`select id, plan_id, position, primary_text, headline, description, checks, edited from meta_ads where plan_id = $1 order by position`, [planId]);
 
 export type CheckOutcome = "ok" | "not-found" | "not-connected" | "expired" | "refused";

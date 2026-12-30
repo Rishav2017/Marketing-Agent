@@ -18,7 +18,7 @@ export type SendCtx = {
 type Conn = { customer_id: string; customer_name: string | null; login_customer_id: string | null; refresh_token_enc: string; invalid: boolean };
 
 /** The connected account, or why there is none to use. A practice connection is no real account: outside practice mode it connects nothing. */
-async function findAccount(tx: Tx, ctx: SendCtx): Promise<Conn | "not-connected" | "expired"> {
+export async function findAccount(tx: Tx, ctx: SendCtx): Promise<Conn | "not-connected" | "expired"> {
   const [conn] = await tx.query<Conn>(`select customer_id, customer_name, login_customer_id, refresh_token_enc, invalid from google_ads_connections where customer_id is not null`);
   if (!conn) return "not-connected";
   const practice = conn.customer_id === PRACTICE_ACCOUNT;

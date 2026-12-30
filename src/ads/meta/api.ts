@@ -25,6 +25,8 @@ export type MetaAdsApi = {
   create(token: string, accountId: string, kind: CreateKind, params: Params, key: string): Promise<{ id: string }>;
   /** Puts the image in the ad account's library. The same image always gets the same hash. */
   uploadImage(token: string, accountId: string, image: { bytes: Buffer; name: string }): Promise<{ hash: string }>;
+  /** A read of one object or one of its lists, such as "<campaign id>/insights". Changes nothing. */
+  get(token: string, path: string, params: Record<string, string>): Promise<Record<string, unknown>>;
 };
 
 const ID = /^\d{1,30}$/;
@@ -101,6 +103,11 @@ export function createMetaAdsApi(version: string, doFetch: typeof fetch = fetch)
       return found;
     },
 
+    async get(token, path, params) {
+      if (!/^\d{1,30}(\/(ads|insights))?$/.test(path)) throw new AdsRefused("That is not something Markie reads from Meta.");
+      return get(token, path, params);
+    },
+
     async validateCampaign(token, accountId, params) {
       try {
         await post(token, `${account(accountId)}/campaigns`, { ...params, execution_options: ["validate_only"] });
@@ -148,11 +155,15 @@ export function createPracticeMetaAdsApi(): MetaAdsApi {
     async uploadImage() {
       return { hash: "0".repeat(32) };
     },
+    async get() {
+      return {};
+    },
   };
 }
 
 /** For tests: records what was sent and answers as told. `fail` names the step that fails and how. */
-export function createStubMetaAdsApi(opts: { fail?: { at: CreateKind | "image" | "validate"; how: "refused" | "token" | "unknown"; times?: number } } = {}) {
+export function createStubMetaAdsApi(opts: { fail?: { at: CreateKind | "image" | "validate"; how: "refused" | "token" | "unknown"; times?: number }; /** What a read returns, or throws. */ read?: (path: string, params: Record<string, string>) => Record<string, unknown> } = {}) {
+  const reads: { token: string; path: string; params: Record<string, string> }[] = [];
   const calls: { kind: CreateKind | "image" | "validate"; accountId: string; token: string; params: Params; key: string | null }[] = [];
   let failures = opts.fail?.times ?? Infinity;
   const made = new Map<string, string>();
@@ -186,6 +197,10 @@ export function createStubMetaAdsApi(opts: { fail?: { at: CreateKind | "image" |
       maybeFail("image");
       return { hash: "ab".repeat(16) };
     },
+    async get(token, path, params) {
+      reads.push({ token, path, params });
+      return opts.read?.(path, params) ?? {};
+    },
   };
-  return Object.assign(api, { calls, made });
+  return Object.assign(api, { calls, made, reads });
 }

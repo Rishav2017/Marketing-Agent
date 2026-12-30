@@ -429,6 +429,34 @@ business verification, only an ad account whose admin is also an admin of the ap
 Not built: Instagram placement, deleting a half-created campaign from Markie, AI-made images, video
 and carousels, conversion tracking, and performance reporting.
 
+## Ads results
+
+Stage 4: how a campaign Markie created is doing, on its plan under Ads. Read-only: Markie reads from
+the ad platform and changes nothing there. No scheduler yet: a person presses Refresh, at most once
+per plan every 15 minutes.
+
+- **What is read**: whether the campaign is on (paused, running, in review, rejected, removed) and,
+  for the last 30 days, spend, times shown and clicks per day, with totals per ad group and keyword
+  (Google) or per ad variation (Meta). Rates are worked out from the counts, not read.
+- **Google Ads**: four `googleAds:search` queries (campaign status without dates, so an idle campaign
+  is still returned; then `campaign`, `ad_group` and `keyword_view` over an explicit date range).
+  Each counts as one operation against the project's daily limit. Days Google leaves out are zeros.
+- **Meta**: four reads (the campaign's `effective_status`, its ads' statuses, and `insights` per day
+  and per ad). Clicks are link clicks. The sign-in now also asks for `ads_read`, which the Insights
+  API names, so a Meta connection made before this has to be connected again.
+- **Notes** are rules in code (`resultNotes`), not a model, and say nothing about a part until it has
+  been shown a few hundred times.
+- **When a read fails** the last good numbers stay, with the reason and their age.
+- **Practice mode** shows made-up numbers derived from the plan's id, stored and labelled as practice.
+  A real send is never given made-up numbers.
+
+Not proven against either platform yet (no real read has been made): the Google field
+`ad_group_criterion.keyword.text` in `keyword_view`, Google's status words, Meta's insight field
+names (its field reference page is gone), and what each returns for a deleted campaign.
+
+Not built: conversions (needs tracking on the customer's site), a daily schedule, suggestions from
+the brain, and any change to a live campaign.
+
 ## SEO sections
 
 The sidebar's SEO group holds Growth Actions, Site Performance (Site Audit, Position Tracking),

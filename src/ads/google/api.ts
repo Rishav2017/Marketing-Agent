@@ -29,6 +29,8 @@ export type GoogleAdsApi = {
   listAccounts(refreshToken: string): Promise<{ accounts: AdsAccount[]; blocked: number }>;
   /** All the operations or none. With `validateOnly`, Google checks them and creates nothing. */
   mutate(args: { refreshToken: string; customerId: string; loginId: string | null; operations: Operation[]; validateOnly: boolean }): Promise<{ campaign: string | null }>;
+  /** A read-only report: the rows a query returns. Changes nothing, so an unanswered one is safe to repeat. */
+  search(args: { refreshToken: string; customerId: string; loginId: string | null; query: string }): Promise<Record<string, unknown>[]>;
 };
 
 const CUSTOMER_ID = /^\d{1,12}$/;
@@ -142,6 +144,11 @@ export function createGoogleAdsApi(cfg: GoogleAdsOAuthConfig, version: string): 
       return { accounts: [...found.values()].slice(0, MAX_ACCOUNTS), blocked };
     },
 
+    async search({ refreshToken, customerId, loginId, query }) {
+      if (!CUSTOMER_ID.test(customerId)) throw new AdsRefused("That is not a Google Ads account.");
+      return (await search(await tokenFor(refreshToken), customerId, loginId, query)) as Record<string, unknown>[];
+    },
+
     async mutate({ refreshToken, customerId, loginId, operations, validateOnly }) {
       if (!CUSTOMER_ID.test(customerId)) throw new AdsRefused("That is not a Google Ads account.");
       const token = await tokenFor(refreshToken);
@@ -177,11 +184,15 @@ export function createPracticeGoogleAdsApi(): GoogleAdsApi {
     async mutate() {
       return { campaign: null };
     },
+    async search() {
+      return [];
+    },
   };
 }
 
 /** For tests: records what was sent and answers as told. */
-export function createStubGoogleAdsApi(opts: { fail?: "refused" | "token" | "unknown"; failCheck?: boolean; accounts?: AdsAccount[] } = {}) {
+export function createStubGoogleAdsApi(opts: { fail?: "refused" | "token" | "unknown"; failCheck?: boolean; accounts?: AdsAccount[]; /** What a report query returns. */ rows?: (query: string) => Record<string, unknown>[] } = {}) {
+  const queries: { customerId: string; loginId: string | null; refreshToken: string; query: string }[] = [];
   const calls: { customerId: string; loginId: string | null; refreshToken: string; operations: Operation[]; validateOnly: boolean }[] = [];
   const api: GoogleAdsApi = {
     async listAccounts() {
@@ -198,6 +209,13 @@ export function createStubGoogleAdsApi(opts: { fail?: "refused" | "token" | "unk
       if (opts.fail === "unknown") throw new AdsUnknown("Google Ads did not answer.");
       return { campaign: `customers/${args.customerId}/campaigns/7000${calls.length}` };
     },
+    async search(args) {
+      queries.push(args);
+      if (opts.fail === "refused") throw new AdsRefused("The caller does not have permission.", false, "USER_PERMISSION_DENIED");
+      if (opts.fail === "token") throw new AdsRefused("Google no longer accepts this sign-in.", true);
+      if (opts.fail === "unknown") throw new AdsUnknown("Google Ads did not answer.");
+      return opts.rows?.(args.query) ?? [];
+    },
   };
-  return Object.assign(api, { calls });
+  return Object.assign(api, { calls, queries });
 }

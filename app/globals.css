@@ -350,6 +350,12 @@ details.fold > summary span { font-size: 14px; font-weight: 400; }
 .ads-send { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; justify-items: start; }
 .ads-send p { margin: 0; }
 .ads-send .post-alert { justify-self: stretch; }
+.ads-results { justify-items: stretch; }
+.ads-results > .row { justify-content: flex-start; gap: 12px; }
+.ads-results > .row form { margin-left: auto; }
+.ads-results details { display: grid; gap: 8px; }
+.ads-results summary { cursor: pointer; color: var(--muted); }
+.ads-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .ads-confirm { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin: 0; font-size: 14px; }
 .ads-confirm dt { color: var(--muted); }
 .ads-confirm dd { margin: 0; }

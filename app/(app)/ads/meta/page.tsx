@@ -1,8 +1,11 @@
 import Link from "next/link";
-import { removeMetaAd, saveMetaAd, setMetaAdPlanReview, startMetaAdsPlan } from "@/app/actions";
+import { checkMetaAdPlan, chooseMetaAdsAssets, disconnectMetaAds, removeMetaAd, saveMetaAd, sendMetaAdPlan, setMetaAdPlanReview, settleMetaAdPlan, startMetaAdsPlan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { ago, PageHeader } from "@/app/ui";
+import { getConnection } from "@/src/ads/meta/connect";
 import { imageNote } from "@/src/ads/meta/image";
+import { metaAdsSettings } from "@/src/ads/meta/oauth";
+import { CONTINUE_DAYS, type Progress } from "@/src/ads/meta/send";
 import { CTAS, DESCRIPTION_MAX, HEADLINE_MAX, HEADLINE_RECOMMENDED, IMAGE, isCta, isMetaCountry, META_COUNTRIES, PRIMARY_MAX, PRIMARY_RECOMMENDED } from "@/src/ads/meta/limits";
 import { loadMetaPlan } from "@/src/ads/meta/run";
 import { plansToday, type PlanRow } from "@/src/ads/run";
@@ -28,14 +31,41 @@ const ERRORS: Record<string, string> = {
   "no-image": "Add an image before approving. A Meta ad cannot run without one.",
   "image-too-large": `That file is larger than ${MB} MB. Nothing was saved.`,
   "image-not-image": "That file is not a JPG or PNG image. Nothing was saved.",
+  locked: "This plan is being created in Meta, so it cannot be changed. Finish or give up on the send first.",
+  "not-configured": "Creating campaigns in Meta is not set up on this server yet.",
+  "connect-denied": "Meta was not connected: the sign-in was cancelled.",
+  "connect-state": "Meta was not connected: the sign-in did not come back to the browser it started in. Try again.",
+  "connect-failed": "Meta was not connected: Facebook did not complete the sign-in. Try again.",
+  "connect-no-accounts": "That Facebook sign-in has no active ad account to use.",
+  "connect-no-pages": "That Facebook sign-in has no Facebook Page it may advertise for. An ad needs a Page to run as.",
+  "send-not-connected": "Connect a Meta ad account first.",
+  "send-expired": "Meta no longer accepts the saved sign-in. Connect again, then continue.",
+  "send-not-ready": "This plan is not ready to create: it has to be approved, then checked with Meta, with no changes in between.",
+  "send-cap": "You have sent today’s campaigns. More are available tomorrow.",
+  "check-refused": "Meta found a problem with this plan. Nothing was created. Its reason is shown on the plan.",
+  "send-refused": "Meta refused the campaign. Nothing was created. Its reason is shown on the plan.",
+  "send-stopped": "Meta refused one step, so the campaign is only partly created. Everything made so far is paused. The reason is shown on the plan.",
+  "send-unconfirmed": "Meta gave no clear answer on one step. Press Continue to ask again: Meta will not create anything twice.",
   "image-too-small": `That image is less than ${IMAGE.minWidth} pixels wide, which is Meta’s minimum. Nothing was saved.`,
 };
 const DONE: Record<string, string> = {
   saved: "Saved. The plan is back in draft: approve it again when you are happy with it.",
   removed: "Removed. The plan is back in draft.",
   image: "Image saved. The plan is in draft until you approve it.",
-  approved: "Approved. Creating it in a Meta ad account is the next part to be built; nothing has been sent anywhere.",
+  approved: "Approved. Nothing has been sent anywhere yet.",
   draft: "Back in draft.",
+  connected: "Meta is connected.",
+  choose: "Signed in. Choose the ad account and the Page to use.",
+  disconnected: "Meta is disconnected. Campaigns already created stay in Meta.",
+  checked: "Meta checked the campaign and found no problems. Nothing has been created yet.",
+  sent: "The campaign is created, paused. It spends nothing until you switch it on in Meta Ads Manager.",
+  settled: "Noted.",
+  "gave-up": "The send is ended. Anything already created stays in Meta, paused: delete it in Ads Manager if you do not want it.",
+};
+const PRACTICE_DONE: Record<string, string> = {
+  connected: "A practice ad account and Page are connected. Nothing here reaches Meta.",
+  checked: "Practice check passed. Meta was not asked, and nothing has been created.",
+  sent: "Practice send recorded. Nothing was created in Meta.",
 };
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -49,7 +79,7 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
       `select id, status, review, page_url, campaign_name, error, created_at from ad_plans where network = 'meta' order by created_at desc limit 10`,
     );
     const wanted = params.plan && UUID.test(params.plan) ? params.plan : plans.find((p) => p.status === "completed")?.id;
-    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadMetaPlan(tx, wanted) : null };
+    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadMetaPlan(tx, wanted, CONTINUE_DAYS) : null, conn: await getConnection(tx) };
   });
 
   const running = d.plans.find((p) => ["queued", "researching", "writing"].includes(p.status));
@@ -60,6 +90,15 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
   const host = plan && URL.canParse(plan.page_url) ? new URL(plan.page_url).hostname.replace(/^www\./, "") : "";
   const button = plan && isCta(plan.cta) ? CTAS[plan.cta] : CTAS.LEARN_MORE;
   const note = open?.image ? imageNote(open.image.width, open.image.height) : null;
+  const meta = metaAdsSettings();
+  // A practice connection counts only in practice mode, and a real one only outside it.
+  const conn = d.conn?.state === "connected" && meta && d.conn.practice === meta.practice ? d.conn : null;
+  const done = { ...DONE, ...(conn?.practice ? PRACTICE_DONE : {}) };
+  const checked = Boolean(plan && conn && plan.checked_at && plan.decided_at && plan.checked_at >= plan.decided_at && plan.checked_customer === conn.accountId);
+  const progress = (plan?.send_progress ?? null) as Progress | null;
+  const stepsDone = progress ? [progress.campaign, progress.adset, progress.imageHash, ...Object.values(progress.ads).flatMap((a) => [a.creative, a.ad])].filter(Boolean).length : 0;
+  const stepsTotal = 3 + (open?.ads.length ?? 0) * 2;
+  const canContinue = Boolean(open?.canContinue);
   const flagged = open?.ads.filter((a) => a.checks.length > 0).length ?? 0;
   // The image address changes when the image does, so a replaced image is not shown from the browser's memory.
   const imageSrc = plan && open?.image ? `/ads/meta/image?plan=${plan.id}&v=${new Date(open.image.created_at).getTime()}` : null;
@@ -70,12 +109,12 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
       <PageHeader
         crumbs={[{ label: "Ads", href: "/ads" }, { label: "Facebook and Instagram" }]}
         title="Ads"
-        sub="An image ad for Facebook and Instagram feeds: Markie writes the text in a few variations, you add the image, review and approve. No ad account is connected yet, so nothing is sent anywhere and nothing is spent."
+        sub="An image ad for the Facebook feed: Markie writes the text in a few variations, you add the image, review and approve, then create it in your Meta ad account as a paused campaign. Markie never switches a campaign on and spends nothing."
       />
       <AdsTabs active="meta" />
 
       {params.error && ERRORS[params.error] && <p className="card warn">{ERRORS[params.error]}</p>}
-      {!params.error && params.done && DONE[params.done] && <p className="card ok-note">{DONE[params.done]}</p>}
+      {!params.error && params.done && done[params.done] && <p className="card ok-note">{done[params.done]}</p>}
 
       {!d.source ? (
         <section className="card cta">
@@ -143,6 +182,61 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
         </section>
       )}
 
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>Meta ad account</h2>
+            <span className="muted small">
+              {!meta
+                ? "Not set up on this server yet. You can still write and approve a plan."
+                : d.conn?.state === "choosing"
+                  ? "Signed in. Choose the ad account campaigns are created in and the Page the ads run as."
+                  : conn
+                    ? `${conn.accountName}${conn.practice ? "" : ` · ${conn.accountId}`}${conn.currency ? ` · ${conn.currency}` : ""} · ads run as ${conn.pageName} · connected ${ago(conn.connectedAt)}`
+                    : "Connect to create an approved plan in your ad account as a paused campaign. Markie cannot switch a campaign on."}
+            </span>
+          </div>
+          {meta && (
+            <div className="row">
+              {conn?.practice && <span className="chip medium">Practice, not Meta</span>}
+              {(!conn || conn.invalid) && d.conn?.state !== "choosing" && (
+                <a className="button" href="/connect/meta-ads">
+                  {conn?.invalid ? "Connect again" : meta.practice ? "Connect (practice)" : "Connect Meta Ads"}
+                </a>
+              )}
+              {d.conn && (
+                <form action={disconnectMetaAds}>
+                  <button className="mini quiet">{d.conn.state === "choosing" ? "Cancel" : "Disconnect"}</button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+        {conn?.invalid && <p className="post-alert">Meta no longer accepts the saved sign-in (it lasts about 60 days). Connect again to check, create or continue.</p>}
+        {meta && d.conn?.state === "choosing" && (
+          <form action={chooseMetaAdsAssets} className="ads-accounts">
+            <strong className="small">Ad account</strong>
+            {d.conn.accounts.map((a, i) => (
+              <label key={a.id}>
+                <input type="radio" name="accountId" value={a.id} defaultChecked={i === 0} />
+                <span>
+                  {a.name} <span className="muted small">· {a.id}{a.currency ? ` · ${a.currency}` : ""}</span>
+                </span>
+              </label>
+            ))}
+            <strong className="small">Facebook Page the ads run as</strong>
+            {d.conn.pages.map((p, i) => (
+              <label key={p.id}>
+                <input type="radio" name="pageId" value={p.id} defaultChecked={i === 0} />
+                <span>{p.name}</span>
+              </label>
+            ))}
+            <button className="mini">Use these</button>
+          </form>
+        )}
+      </section>
+
       {running && (
         <section className="card">
           <strong>Writing the ad for {running.page_url}</strong>
@@ -166,7 +260,9 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
                   {plan.review === "approved" ? `approved by ${plan.decided_by ?? "you"}` : "draft, not approved"}
                 </span>
               </div>
-              {plan.review === "approved" ? (
+              {plan.send_status ? (
+                <span className="chip">{plan.send_status === "sent" ? "Sent" : "Being created"}</span>
+              ) : plan.review === "approved" ? (
                 <form action={setMetaAdPlanReview.bind(null, plan.id, "draft")}>
                   <button className="mini quiet">Back to draft</button>
                 </form>
@@ -198,6 +294,109 @@ export default async function MetaAdsPage({ searchParams }: { searchParams: Prom
               <p className="post-alert">
                 {flagged} {flagged === 1 ? "variation has" : "variations have"} something to check before you approve. It is marked below.
               </p>
+            )}
+
+
+            {plan.send_status === "sent" && (
+              <div className="ads-send">
+                <strong>{plan.sent_via === "practice" ? "Practice send: nothing is in Meta" : "Created in Meta, paused"}</strong>
+                <p className="small muted">
+                  {plan.sent_at ? ago(plan.sent_at) : ""} by {plan.sent_by ?? "you"}
+                  {plan.sent_via === "api" && plan.remote_account_name ? ` in ${plan.remote_account_name} (${plan.remote_customer})` : ""}
+                  {plan.remote_campaign ? ` · campaign id ${plan.remote_campaign}` : ""}.{" "}
+                  {plan.sent_via === "api" && "It spends nothing until you switch it on in Meta Ads Manager. Meta may review the ads while they are paused."}
+                </p>
+                {plan.sent_via === "api" && (
+                  <a className="button" href="https://adsmanager.facebook.com/" target="_blank" rel="noopener noreferrer">
+                    Open Meta Ads Manager
+                  </a>
+                )}
+              </div>
+            )}
+            {plan.send_status === "sending" && <p className="ads-send small muted">Creating in Meta… {stepsDone} of {stepsTotal} steps done.</p>}
+            {(plan.send_status === "stopped" || plan.send_status === "unconfirmed") && (
+              <div className="ads-send">
+                <strong>{plan.send_status === "stopped" ? "Partly created in Meta" : "Waiting on an unclear answer from Meta"}</strong>
+                <p className="post-alert">
+                  {stepsDone} of {stepsTotal} steps are done{progress?.campaign && plan.sent_via === "api" ? ` (campaign id ${progress.campaign})` : ""}. Everything made so far is paused and cannot spend.
+                  {plan.send_error ? ` Meta said: ${plan.send_error}` : ""}
+                </p>
+                <p className="small muted">
+                  {canContinue
+                    ? "Continue picks up at the step that stopped. Each request carries a key Meta remembers, so nothing is created twice."
+                    : `More than ${CONTINUE_DAYS} days have passed, so Meta no longer remembers this send and Markie will not repeat it. Look in Ads Manager.`}
+                </p>
+                <div className="row start">
+                  {canContinue && conn && !conn.invalid && (
+                    <form action={sendMetaAdPlan.bind(null, plan.id)}>
+                      <button>Continue</button>
+                    </form>
+                  )}
+                  {plan.send_status === "unconfirmed" && !canContinue && (
+                    <form action={settleMetaAdPlan.bind(null, plan.id, "sent")}>
+                      <button className="mini">The campaign is complete in Meta</button>
+                    </form>
+                  )}
+                  <form action={settleMetaAdPlan.bind(null, plan.id, "not-sent")}>
+                    <button className="mini quiet">Give up on this send</button>
+                  </form>
+                </div>
+                <p className="small muted">Giving up deletes nothing in Meta: what was created stays there, paused, for you to delete in Ads Manager.</p>
+              </div>
+            )}
+            {plan.review === "approved" && !plan.send_status && meta && (
+              <div className="ads-send">
+                <strong>Create it in Meta</strong>
+                {(plan.send_error || plan.check_error) && <p className="post-alert">Meta said: {plan.send_error ?? plan.check_error}</p>}
+                {!conn || conn.invalid ? (
+                  <p className="small muted">Connect a Meta ad account above to create this plan there as a paused campaign.</p>
+                ) : checked ? (
+                  <>
+                    <p className="small muted">
+                      {conn.practice ? "Practice check passed (Meta was not asked). This is what would be created:" : "Meta checked the campaign and found no problems. This is what will be created:"}
+                    </p>
+                    <dl className="ads-confirm">
+                      <dt>Ad account</dt>
+                      <dd>{conn.practice ? `${conn.accountName}: nothing is sent to Meta` : `${conn.accountName} (${conn.accountId})`}</dd>
+                      <dt>Runs as</dt>
+                      <dd>{conn.pageName}</dd>
+                      <dt>Campaign</dt>
+                      <dd>{plan.campaign_name}, objective Traffic (link clicks)</dd>
+                      <dt>Daily budget</dt>
+                      <dd>
+                        {money(Number(plan.daily_budget))} {conn.currency}
+                      </dd>
+                      <dt>Shown to</dt>
+                      <dd>People in {isMetaCountry(plan.country) ? META_COUNTRIES[plan.country] : plan.country}, chosen by Meta’s automatic audience, in the Facebook feed only</dd>
+                      <dt>Bidding</dt>
+                      <dd>Lowest cost, no cap on the price of a click</dd>
+                      <dt>Contents</dt>
+                      <dd>
+                        1 ad set, 1 image, {open.ads.length} {open.ads.length === 1 ? "ad" : "ads"} with the “{button}” button
+                      </dd>
+                      <dt>Declaration</dt>
+                      <dd>Sent to Meta as none of its special ad categories (housing, employment, financial products, politics)</dd>
+                      <dt>Status</dt>
+                      <dd>Everything is created paused. You switch it on in Meta Ads Manager.</dd>
+                    </dl>
+                    <p className="small muted">
+                      Meta takes this in {stepsTotal} separate requests. Only the first could be checked in advance, so a later one can still be refused (a budget under Meta’s minimum, for example). If that happens, what was made stays paused and you can continue or give up.
+                    </p>
+                    <form action={sendMetaAdPlan.bind(null, plan.id)}>
+                      <button>{conn.practice ? "Create paused campaign (practice)" : "Create paused campaign"}</button>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <p className="small muted">
+                      {conn.practice ? "Practice mode: the check and the send are simulated. Nothing reaches Meta." : "First Meta checks the campaign without creating anything. You confirm on the next step."}
+                    </p>
+                    <form action={checkMetaAdPlan.bind(null, plan.id)}>
+                      <button className="mini">{conn.practice ? "Check (practice)" : "Check with Meta"}</button>
+                    </form>
+                  </>
+                )}
+              </div>
             )}
 
             <div className="ads-send">

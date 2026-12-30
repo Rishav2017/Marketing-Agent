@@ -52,6 +52,6 @@ export async function POST(request: Request) {
   if (file.size > IMAGE.maxBytes) return back(plan, "error=image-too-large");
 
   const outcome = await getDeps().db.withOrg(orgId, async (tx) => saveImage(tx, orgId, plan, new Uint8Array(await file.arrayBuffer()), email));
-  const errors = { "not-found": "invalid-input", "too-large": "image-too-large", "not-image": "image-not-image", "too-small": "image-too-small" };
+  const errors = { "not-found": "invalid-input", locked: "locked", "too-large": "image-too-large", "not-image": "image-not-image", "too-small": "image-too-small" };
   return back(plan, outcome === "ok" ? "done=image" : `error=${errors[outcome]}`);
 }

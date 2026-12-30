@@ -57,7 +57,9 @@ const Env = z.object({
   // Practice mode for trying it without any Google setup: connecting, checking and sending are
   // simulated and nothing is sent to Google. Ignored in production. Needs MARKIE_ENCRYPTION_KEY.
   MARKIE_GOOGLE_ADS_PRACTICE: z.enum(["true", "false"]).default("false"),
-  // Most campaigns one organisation may send to Google Ads through Markie in 24 hours.
+  // The same for creating an approved Meta ad plan in a Meta ad account. Uses FACEBOOK_APP_ID and FACEBOOK_APP_SECRET.
+  MARKIE_META_ADS_PRACTICE: z.enum(["true", "false"]).default("false"),
+  // Most campaigns one organisation may send to Google Ads or Meta through Markie in 24 hours.
   MARKIE_ADS_DAILY_SENDS: z.coerce.number().int().min(1).max(20).default(5),
   // Public address of this app; the Google redirect URL is built from it.
   MARKIE_APP_URL: z.url().default("http://localhost:3000"),

@@ -25,6 +25,9 @@ import { chooseAccount, removeConnection as removeAdsConnection } from "@/src/ad
 import { googleAdsSettings } from "@/src/ads/google/oauth";
 import { checkPlan, sendPlan, settleSend } from "@/src/ads/google/send";
 import { adsSender } from "@/src/ads/google/sender";
+import { chooseAssets, removeConnection as removeMetaConnection } from "@/src/ads/meta/connect";
+import { checkMetaPlan, sendMetaPlan, settleMetaSend } from "@/src/ads/meta/send";
+import { metaSender } from "@/src/ads/meta/sender";
 import { removeMetaAd as removeMetaAdRow, saveMetaAd as saveMetaAdText, setMetaReview } from "@/src/ads/meta/run";
 import { removeGroup, removeKeyword as removeGroupKeyword, saveGroupText, setPlanReview } from "@/src/ads/run";
 import { facebookSettings } from "@/src/facebook/oauth";
@@ -723,7 +726,7 @@ export async function removeMetaAd(adId: string, back: string) {
   if (!UUID.test(adId)) redirect(to("error", "invalid-input"));
   const outcome = await getDeps().db.withOrg(orgId, (tx) => removeMetaAdRow(tx, adId));
   revalidatePath("/ads/meta");
-  redirect(outcome === "ok" ? to("done", "removed") : to("error", outcome === "last" ? "last" : "invalid-input"));
+  redirect(outcome === "ok" ? to("done", "removed") : to("error", outcome === "last" || outcome === "locked" ? outcome : "invalid-input"));
 }
 
 /** Meta ads: approve a plan or take the approval back. Approving runs nothing and sends nothing. */
@@ -732,5 +735,57 @@ export async function setMetaAdPlanReview(planId: string, review: string) {
   if (!UUID.test(planId) || (review !== "approved" && review !== "draft")) redirect("/ads/meta?error=invalid-input");
   const outcome = await getDeps().db.withOrg(orgId, (tx) => setMetaReview(tx, planId, review, email));
   revalidatePath("/", "layout");
-  redirect(outcome === "ok" ? `/ads/meta?plan=${planId}&done=${review}` : `/ads/meta?plan=${planId}&error=${outcome === "no-image" ? "no-image" : "invalid-input"}`);
+  redirect(outcome === "ok" ? `/ads/meta?plan=${planId}&done=${review}` : `/ads/meta?plan=${planId}&error=${outcome === "no-image" || outcome === "locked" ? outcome : "invalid-input"}`);
+}
+
+/** Meta ads: use one of the ad accounts and one of the Pages offered after the sign-in. */
+export async function chooseMetaAdsAssets(formData: FormData) {
+  const { orgId } = await requireSession();
+  const accountId = String(formData.get("accountId") ?? "");
+  const pageId = String(formData.get("pageId") ?? "");
+  const outcome = /^\d{1,30}$/.test(accountId) && /^\d{1,30}$/.test(pageId) ? await getDeps().db.withOrg(orgId, (tx) => chooseAssets(tx, accountId, pageId)) : "not-found";
+  revalidatePath("/ads/meta");
+  redirect(outcome === "connected" ? "/ads/meta?done=connected" : "/ads/meta?error=invalid-input");
+}
+
+/** Meta ads: forget the Facebook sign-in. Campaigns already created stay in Meta. */
+export async function disconnectMetaAds() {
+  const { orgId } = await requireSession();
+  await getDeps().db.withOrg(orgId, (tx) => removeMetaConnection(tx));
+  revalidatePath("/ads/meta");
+  redirect("/ads/meta?done=disconnected");
+}
+
+/** Meta ads: ask Meta to check an approved plan's campaign. Nothing is created. */
+export async function checkMetaAdPlan(planId: string) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(planId)) redirect("/ads/meta?error=invalid-input");
+  const to = (q: string) => `/ads/meta?plan=${planId}&${q}`;
+  const sender = metaSender();
+  if (!sender) redirect(to("error=not-configured"));
+  const outcome = await checkMetaPlan(sender.ctx, orgId, planId);
+  revalidatePath("/ads/meta");
+  redirect(outcome === "ok" ? to("done=checked") : to(`error=${{ "not-found": "send-not-ready", "not-connected": "send-not-connected", expired: "send-expired", refused: "check-refused" }[outcome]}`));
+}
+
+/** Meta ads: create the approved, checked plan in the Meta ad account, paused, or continue a send that stopped. */
+export async function sendMetaAdPlan(planId: string) {
+  const { orgId, email } = await requireSession();
+  if (!UUID.test(planId)) redirect("/ads/meta?error=invalid-input");
+  const to = (q: string) => `/ads/meta?plan=${planId}&${q}`;
+  const sender = metaSender();
+  if (!sender) redirect(to("error=not-configured"));
+  const outcome = await sendMetaPlan(sender.ctx, { orgId, email }, planId);
+  revalidatePath("/ads/meta");
+  const errors = { "not-ready": "send-not-ready", "not-connected": "send-not-connected", expired: "send-expired", "daily-cap": "send-cap", refused: "send-refused", stopped: "send-stopped", unconfirmed: "send-unconfirmed" };
+  redirect(outcome === "sent" ? to("done=sent") : to(`error=${errors[outcome]}`));
+}
+
+/** Meta ads: a person ends a send that stopped part-way or got no clear answer. */
+export async function settleMetaAdPlan(planId: string, outcome: string) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(planId) || (outcome !== "sent" && outcome !== "not-sent")) redirect("/ads/meta?error=invalid-input");
+  const result = await getDeps().db.withOrg(orgId, (tx) => settleMetaSend(tx, planId, outcome));
+  revalidatePath("/ads/meta");
+  redirect(result === "ok" ? `/ads/meta?plan=${planId}&done=${outcome === "sent" ? "settled" : "gave-up"}` : `/ads/meta?plan=${planId}&error=invalid-input`);
 }

@@ -380,8 +380,7 @@ are the least certain parts; the check step will show a refusal before anything 
 
 ## Meta ads plans (Facebook and Instagram)
 
-Part A of Meta ads: the plan only. No Meta ad account is connected and nothing is sent anywhere.
-It lives under Ads > Facebook and Instagram, and shares `ad_plans` (column `network`) and the daily
+Writing the plan (part A). It lives under Ads > Facebook and Instagram, and shares `ad_plans` (column `network`) and the daily
 allowance of plans with the Google Search plans.
 
 1. **Ask**: the page, what it offers, what a visitor should do, a daily budget, a country and the
@@ -398,8 +397,37 @@ allowance of plans with the Google Search plans.
 4. **Review**: the same rule-based warnings as Search ads, a rough feed preview, edits within Markie's
    own ceilings. Approving needs an image. Any edit or new image takes the approval back.
 
-Not built: connecting a Meta ad account and creating the paused campaign there (part B), AI-made
-images, video and carousels, conversion tracking, and performance reporting.
+### Creating a plan in a Meta ad account
+
+Part B: an approved plan can be created in the organisation's Meta ad account as a paused campaign.
+Markie never switches a campaign on and has no control that does. It uses the same Meta app as
+Facebook posting (`FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`), with its own return address
+`<MARKIE_APP_URL>/connect/meta-ads/callback` and the permissions `ads_management`,
+`pages_show_list` and `pages_read_engagement`.
+
+1. **Connect**: Facebook sign-in, then one active ad account and one Page the person may advertise
+   for. The sign-in (about 60 days) is stored encrypted; disconnecting deletes it.
+2. **Check**: Meta validates the campaign request (`execution_options=["validate_only"]`) and creates
+   nothing. Only this first request can be checked ahead: an ad set is validated against a real campaign.
+3. **Confirm and create**: campaign (Traffic), ad set (the country, Meta's automatic audience,
+   Facebook feed only, lowest cost with no bid cap, budget in the currency's smallest unit), the
+   image, then a creative and an ad per variation. Campaign, ad set and ads are all `PAUSED`.
+4. **Stopping part-way**: Meta takes these as separate requests, so each finished step is saved and
+   each create request carries Meta's `X-Client-Idempotent-Key`. A refusal leaves the plan "stopped";
+   no clear answer leaves it "unconfirmed". Continue resumes at that step and cannot create anything
+   twice. Meta keeps a key for 7 days, so Continue is offered for 6; after that a person settles it.
+   Giving up frees the plan and deletes nothing in Meta.
+5. A plan cannot be edited once a send has begun.
+
+`MARKIE_META_ADS_PRACTICE=true` simulates all of it and builds no real client (ignored in production).
+
+Not proven against Meta yet (no real request has been made): the ad account list (`/me/adaccounts`,
+whose reference page is gone), the Traffic settings (`LINK_CLICKS` billed by `IMPRESSIONS`), whether
+Meta wants more fields on the ad set, and the image upload response. Without Meta's App Review and
+business verification, only an ad account whose admin is also an admin of the app can be used.
+
+Not built: Instagram placement, deleting a half-created campaign from Markie, AI-made images, video
+and carousels, conversion tracking, and performance reporting.
 
 ## SEO sections
 

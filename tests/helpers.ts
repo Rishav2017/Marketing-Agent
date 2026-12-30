@@ -78,6 +78,7 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
     seoMaxKeywords: 25,
     linkedinDailyDrafts: 15,
     facebookDailyDrafts: 15,
+    adsDailyPlans: 5,
     researchDailySearches: 60,
     brainWeeklyCostUsd: 20,
     limits: { ...LIMITS, ...opts.limits },

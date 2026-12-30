@@ -12,11 +12,12 @@ import { NavLink } from "./nav-link";
 import { SettingsMenu } from "./settings-menu";
 
 /** Where each agent's channel opens. An agent without an entry is listed by its title, unlinked. */
-const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" | "linkedin" }> = {
+const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" | "linkedin" | "megaphone" }> = {
   "seo-article": { label: "Articles", href: "/articles", match: ["/runs"], icon: "doc" },
   "reddit-threads": { label: "Reddit", href: "/reddit", icon: "chat" },
   "linkedin-posts": { label: "LinkedIn", href: "/linkedin", icon: "linkedin" },
   "facebook-posts": { label: "Facebook", href: "/facebook", icon: "chat" },
+  "ads-plan": { label: "Ads", href: "/ads", icon: "megaphone" },
 };
 /** Channels shown with their own logo instead of a line icon. */
 const LOGOS: Record<string, string> = { "reddit-threads": "/reddit.svg", "linkedin-posts": "/linkedin.svg", "facebook-posts": "/facebook.svg" };

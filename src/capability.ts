@@ -17,7 +17,7 @@ export const TOOL_KEYS = ["model", "researchTools", "cms", "crawler", "threadSea
 export type ToolKey = (typeof TOOL_KEYS)[number];
 
 /** Tables a capability's run row can live in. A new table is added here with its migration. */
-export const ENTITIES = ["runs", "audits", "reddit_scans", "domain_reports", "position_checks", "linkedin_batches", "facebook_batches"] as const;
+export const ENTITIES = ["runs", "audits", "reddit_scans", "domain_reports", "position_checks", "linkedin_batches", "facebook_batches", "ad_plans"] as const;
 export type Entity = (typeof ENTITIES)[number];
 
 export type Started = { id: string; statusPath: string };

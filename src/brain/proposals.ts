@@ -156,6 +156,7 @@ const REFUSALS: Record<string, string> = {
   FreshUnavailable: "New-thread scans are temporarily unavailable.",
   ResearchLimitReached: "Your organisation has used its new-thread searches for today.",
   NoProductProfile: "There is no product profile yet. Fill in “What to look for” on the Reddit page first: the post agents write from it.",
+  PlanLimitReached: "Your organisation has used its ad plans for today.",
   DraftLimitReached: "Your organisation has used its drafts for today.",
   NoTrackedKeywords: "There are no keywords to check. Add some under Position Tracking first.",
   LookupLimitReached: "Your organisation has used its domain lookups for today.",

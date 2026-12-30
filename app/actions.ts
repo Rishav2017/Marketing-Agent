@@ -20,6 +20,7 @@ import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
 import { env } from "@/src/env";
+import { removeGroup, removeKeyword as removeGroupKeyword, saveGroupText, setPlanReview } from "@/src/ads/run";
 import { facebookSettings } from "@/src/facebook/oauth";
 import { choosePage } from "@/src/facebook/publish";
 import { isToneOf } from "@/src/social/channel";
@@ -544,4 +545,71 @@ export async function removeResearchTool() {
   await requireAdmin();
   await removeTool(getDeps().db);
   redirect(`${RESEARCH_PAGE}?removed=1`);
+}
+
+/** Only back to the Ads page of this app. */
+const adsBack = (back: string) => {
+  const page = /^\/ads(\?plan=[0-9a-f-]{36})?$/i.test(back) ? back : "/ads";
+  return (key: "error" | "done", code: string) => `${page}${page.includes("?") ? "&" : "?"}${key}=${code}`;
+};
+
+/** Ads: ask for a Google Search campaign plan. Nothing is sent to any ad account. */
+export async function startAdsPlan(formData: FormData) {
+  const { orgId } = await requireSession();
+  const raw = {
+    pageUrl: String(formData.get("pageUrl") ?? ""),
+    offer: String(formData.get("offer") ?? ""),
+    conversion: String(formData.get("conversion") ?? ""),
+    dailyBudget: formData.get("dailyBudget") ?? undefined,
+    matchType: formData.get("matchType") ?? undefined,
+  };
+  try {
+    await startCapability(orgId, "ads-plan", raw, "/ads?error=invalid-input");
+  } catch (err) {
+    // Compared by name: the capability may be a separately bundled copy of the module.
+    const refused = { NoProductProfile: "no-profile", PlanLimitReached: "daily-limit" }[String((err as Error)?.name)];
+    if (refused) redirect(`/ads?error=${refused}`);
+    throw err;
+  }
+}
+
+/** Ads: keep a person's own headlines and descriptions for an ad group. */
+export async function saveAdGroup(groupId: string, back: string, formData: FormData) {
+  const { orgId } = await requireSession();
+  const to = adsBack(back);
+  if (!UUID.test(groupId)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) =>
+    saveGroupText(tx, groupId, { headlines: String(formData.get("headlines") ?? ""), descriptions: String(formData.get("descriptions") ?? "") }),
+  );
+  revalidatePath("/ads");
+  redirect(outcome === "ok" ? to("done", "saved") : to("error", outcome === "not-found" ? "invalid-input" : outcome));
+}
+
+/** Ads: take one keyword out of an ad group. */
+export async function removeAdKeyword(groupId: string, keyword: string, back: string) {
+  const { orgId } = await requireSession();
+  const to = adsBack(back);
+  if (!UUID.test(groupId)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => removeGroupKeyword(tx, groupId, keyword.slice(0, 200)));
+  revalidatePath("/ads");
+  redirect(outcome === "ok" ? to("done", "removed") : to("error", outcome === "last" ? "last" : "invalid-input"));
+}
+
+/** Ads: remove a whole ad group from a plan. */
+export async function removeAdGroup(groupId: string, back: string) {
+  const { orgId } = await requireSession();
+  const to = adsBack(back);
+  if (!UUID.test(groupId)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => removeGroup(tx, groupId));
+  revalidatePath("/ads");
+  redirect(outcome === "ok" ? to("done", "removed") : to("error", outcome === "last" ? "last" : "invalid-input"));
+}
+
+/** Ads: approve a plan (which allows its download) or take the approval back. Approving runs nothing. */
+export async function setAdPlanReview(planId: string, review: string) {
+  const { orgId, email } = await requireSession();
+  if (!UUID.test(planId) || (review !== "approved" && review !== "draft")) redirect("/ads?error=invalid-input");
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => setPlanReview(tx, planId, review, email));
+  revalidatePath("/", "layout");
+  redirect(outcome === "ok" ? `/ads?plan=${planId}&done=${review}` : `/ads?plan=${planId}&error=invalid-input`);
 }

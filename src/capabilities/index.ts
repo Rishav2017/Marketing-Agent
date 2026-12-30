@@ -1,4 +1,5 @@
 import { assertCapabilities, type Capability } from "@/src/capability";
+import { adsPlan } from "./ads-plan";
 import { facebookPosts } from "./facebook-posts";
 import { linkedinPosts } from "./linkedin-posts";
 import { redditThreads } from "./reddit-threads";
@@ -12,7 +13,7 @@ import { seoPositions } from "./seo-positions";
  * means adding its module here. Nothing is discovered at runtime.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each entry has its own input type
-export const capabilities: readonly Capability<any>[] = [seoArticle, seoAudit, redditThreads, seoDomain, seoPositions, linkedinPosts, facebookPosts];
+export const capabilities: readonly Capability<any>[] = [seoArticle, seoAudit, redditThreads, seoDomain, seoPositions, linkedinPosts, facebookPosts, adsPlan];
 
 // Fail at load, not at first use, if an entry breaks the contract.
 assertCapabilities(capabilities);

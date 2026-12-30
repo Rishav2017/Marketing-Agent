@@ -72,6 +72,8 @@ const Env = z.object({
 
   // Most LinkedIn drafts one organisation may ask for in 24 hours. Each is one model call.
   MARKIE_LINKEDIN_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
+  // Most search-ad plans one organisation may ask for in 24 hours. Each is two model calls and one keyword lookup.
+  MARKIE_ADS_DAILY_PLANS: z.coerce.number().int().min(1).default(5),
   // The same for Facebook drafts.
   MARKIE_FACEBOOK_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
 

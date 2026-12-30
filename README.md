@@ -319,6 +319,38 @@ app is in development only people with a role on it can connect; other customers
 Not built: scheduling, images and video, reactions and comments, and learning from edits. The real sign-in
 and a real post have not been run yet; they need a Facebook app.
 
+
+## Search ads plans
+
+The ads agent plans one Google Search campaign for one page. Stage 1 connects to no ad account: the result
+is a plan a person reviews and a file they import into Google Ads themselves, so Markie can spend nothing.
+
+1. **Ask**: Channels > Ads. The page the ads send people to, what it offers, what a visitor should do
+   there, a daily budget and a keyword match type. Markie does not open the page: the offer is what the
+   person types plus the product profile.
+2. **Seeds** (one model call): 4 to 8 search terms to start from.
+3. **Keywords** (no model): Google Keyword Planner data for those terms, through DataForSEO, with searches a month and click
+   price. About 9 cents a plan. Keywords are text from the web: cleaned to letters, digits and a few
+   marks, stored and shown, never obeyed.
+4. **Plan** (one model call): keywords sorted into 2 to 5 ad groups, with a responsive search ad for each.
+   The model names keywords only by their number in the list. Code then holds the answer to the list and
+   to Google's limits (3 to 15 headlines of 30 characters, 2 to 4 descriptions of 90): a line that does
+   not fit is dropped, a group without enough left is dropped.
+5. **Review**: rule-based warnings on each group (a figure or a claim such as "best" or "free" that the
+   person never gave, an exclamation mark in a headline). Edit the ad text, remove keywords or groups.
+   An edit over a limit is refused, not trimmed. Any edit takes the approval back.
+6. **Approve and download**: only an approved plan can be downloaded, as a CSV for Google Ads Editor
+   (Account > Import > From file). Every row is Paused.
+
+Up to `MARKIE_ADS_DAILY_PLANS` plans a day. Model calls go through the budget gate and ledger like every
+other agent's (`node_runs.ad_plan_id`).
+
+Not proven: the file has not been imported into Google Ads Editor. Its column names are from Google's
+help page; the match-type values "Phrase" and "Exact" and the "Ad type" column are not listed there.
+
+Not built: connecting Google Ads and creating the paused campaign there (needs a Google Ads developer
+token), Meta ads and images, and performance reporting.
+
 ## SEO sections
 
 The sidebar's SEO group holds Growth Actions, Site Performance (Site Audit, Position Tracking),

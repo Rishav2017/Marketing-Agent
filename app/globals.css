@@ -308,6 +308,31 @@ details.fold > summary span { font-size: 14px; font-weight: 400; }
 .dash-facts strong { font-size: 28px; font-weight: 600; line-height: 1.1; }
 .today-text .chip { margin-right: 6px; vertical-align: 1px; }
 
+/* Ads */
+.ads-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .ads-two { grid-template-columns: 1fr; } }
+.ads-budget { max-width: 260px; }
+.ads-budget input { height: 40px; }
+.ads-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
+@media (max-width: 960px) { .ads-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ads-negatives { margin: 16px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ads-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; margin-top: 12px; }
+@media (max-width: 1100px) { .ads-cols { grid-template-columns: 1fr; } }
+.ads-cols h3 { margin: 0 0 8px; font-size: 14px; }
+.ads-table { font-size: 14px; }
+.ads-table th { font-weight: 500; color: var(--muted); font-size: 13px; }
+.ads-table .num { text-align: right; white-space: nowrap; }
+.ads-table td { overflow-wrap: anywhere; }
+.ads-lines { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 4px; }
+.ads-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.ads-lines li > span:first-child { overflow-wrap: anywhere; font-weight: 500; }
+.ads-lines.desc li > span:first-child { font-weight: 400; }
+.ads-lines li > span:last-child { white-space: nowrap; }
+.ads-edit { display: grid; gap: 12px; }
+.ads-edit label { display: grid; gap: 6px; }
+.ads-edit textarea { font-size: 14px; line-height: 1.6; resize: vertical; }
+.ads-steps { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; }
+
 /* LinkedIn */
 .li-form { display: grid; gap: 16px; }
 .li-about { display: grid; gap: 6px; }

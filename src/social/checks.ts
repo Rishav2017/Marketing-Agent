@@ -7,6 +7,21 @@ const HYPE = ["revolutionary", "game-changing", "game changing", "supercharge", 
 export const sourceText = (source: PostSource) =>
   [source.product.name, source.product.description, source.product.audience, ...source.articles.flatMap((a) => [a.topic, a.keyword])].join("\n").toLowerCase();
 
+/** Figures in a text that the organisation never gave: how a made-up statistic would get out. */
+export function unknownFigures(body: string, known: string): Set<string> {
+  const figures = new Set<string>();
+  for (const [match] of body.matchAll(/\$?\d[\d,.]*\s?(?:%|percent\b|x\b|k\b|m\b|million\b|billion\b|\+)?/gi)) {
+    const figure = match.trim().replace(/[.,]$/, "");
+    const value = Number(figure.replace(/[^\d.]/g, ""));
+    // Small plain numbers ("3 steps") are not claims. A year is not either.
+    const plain = /^\d+$/.test(figure);
+    if (plain && (value <= 10 || (value >= 1990 && value <= 2100))) continue;
+    if (!known.includes(figure.toLowerCase())) figures.add(figure);
+  }
+  return figures;
+}
+export const HYPE_WORDS = HYPE;
+
 /**
  * Things a person should look at before posting, found by rules, not by a model.
  * A figure the organisation never gave is the one that matters most: it is how a
@@ -19,15 +34,7 @@ export function checkPost(channel: Channel, body: string, source: PostSource): s
   if (body.length > channel.maxChars) found.push(`Longer than ${channel.name} allows (${body.length} of ${channel.maxChars} characters).`);
   if (body.trim().length < 80) found.push("Very short for a post.");
 
-  const figures = new Set<string>();
-  for (const [match] of body.matchAll(/\$?\d[\d,.]*\s?(?:%|percent\b|x\b|k\b|m\b|million\b|billion\b|\+)?/gi)) {
-    const figure = match.trim().replace(/[.,]$/, "");
-    const value = Number(figure.replace(/[^\d.]/g, ""));
-    // Small plain numbers ("3 steps") are not claims. A year is not either.
-    const plain = /^\d+$/.test(figure);
-    if (plain && (value <= 10 || (value >= 1990 && value <= 2100))) continue;
-    if (!known.includes(figure.toLowerCase())) figures.add(figure);
-  }
+  const figures = unknownFigures(body, known);
   if (figures.size) {
     found.push(`Contains ${figures.size === 1 ? "a figure" : "figures"} not found in your product profile: ${[...figures].slice(0, 4).join(", ")}. Check ${figures.size === 1 ? "it" : "them"} before posting.`);
   }

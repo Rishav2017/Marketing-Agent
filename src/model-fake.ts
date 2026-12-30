@@ -193,6 +193,38 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
             body: `${sent.task === "rewrite" ? "Said another way" : sent.task === "adapt" ? `Adapted from: ${(sent.current ?? "").slice(0, 60)}` : `Post ${n}`}, in a ${sent.tone} tone, about ${topic}.\n\nMost teams skip the plain step that matters, and pay for it later.${stat}\n\nThat is why we built ${sent.product.name}.`,
           });
         }
+      } else if (node === "adseeds") {
+        const sent = JSON.parse(userText) as { offer: string };
+        if (opts.scoreUnavailable) throw new Error("model unavailable");
+        content = text({ seeds: sent.offer.includes("NOSEEDS") ? ["=+@"] : ["app builder", "Mobile App Maker!"] });
+      } else if (node === "adplan") {
+        // Built from the keyword numbers and the offer alone, so text inside a keyword cannot change what comes back.
+        const sent = JSON.parse(userText) as { offer: string; keywords: { id: number }[]; product: { name: string } };
+        const ids = sent.keywords.map((k) => k.id);
+        const stat = sent.offer.includes("STAT") ? ["Trusted by 9,000 teams"] : [];
+        content = text(
+          sent.offer.includes("BROKEN")
+            ? { groups: [{ name: "Nothing fits", keywordIds: [999], headlines: ["x".repeat(40)], descriptions: [] }], negatives: [] }
+            : {
+                groups: [
+                  {
+                    name: "App builder",
+                    // 999 is not in the list, and the first id is claimed again by the next group.
+                    keywordIds: [...ids.slice(0, 3), 999],
+                    headlines: ["Build Your App From an Idea", "Build your app from an idea", `${sent.product.name} App Builder`, "This headline is far too long to fit in thirty characters", "See It Running on a Phone", ...stat],
+                    descriptions: ["Describe your idea and get a working mobile app you can open on your phone.", "Start with a prompt, a sketch or a screenshot. Try it today.", "y".repeat(95)],
+                  },
+                  {
+                    name: "Pricing",
+                    keywordIds: [ids[0], ...ids.slice(3)],
+                    headlines: ["Simple Plans for Every Team", "Compare Plans and Start", "Pick a Plan That Fits"],
+                    descriptions: ["See what each plan includes and choose the one that fits your team.", "Compare plans side by side and get started in minutes."],
+                  },
+                  { name: "Too thin", keywordIds: [], headlines: ["One"], descriptions: ["Only one."] },
+                ],
+                negatives: ["jobs", "Free Download", "=evil()"],
+              },
+        );
       } else if (node === "checks") {
         content = text(opts.brandVoice ?? { passed: true, issues: [] });
       } else {

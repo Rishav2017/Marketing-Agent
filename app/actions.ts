@@ -20,11 +20,12 @@ import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
 import { env } from "@/src/env";
-import { createLinkedInApi, createPracticeLinkedInApi, isSimulation } from "@/src/linkedin/api";
-import { isTone } from "@/src/linkedin/draft";
-import { linkedinSettings } from "@/src/linkedin/oauth";
-import { publishPost, removeConnection } from "@/src/linkedin/publish";
-import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/linkedin/run";
+import { facebookSettings } from "@/src/facebook/oauth";
+import { choosePage } from "@/src/facebook/publish";
+import { isToneOf } from "@/src/social/channel";
+import { isChannelId } from "@/src/social/channels";
+import { POSTERS } from "@/src/social/posters";
+import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/social/run";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
 import { requireAdmin, researchRedirectUri } from "@/src/research/admin";
@@ -296,82 +297,113 @@ export async function stopRedditScan(scanId: string) {
   revalidatePath("/reddit");
 }
 
-/** LinkedIn: ask for a batch of drafts. Nothing is posted. */
-export async function startLinkedInBatch(formData: FormData) {
+/** The network a posts action is for (LinkedIn, Facebook). The id arrives with the request, so it is checked. */
+const posterOf = (channelId: string) => {
+  if (!isChannelId(channelId)) redirect("/");
+  return POSTERS[channelId];
+};
+
+/** Only back to that network's page of this app. */
+const socialBack = (path: string, back: string) => {
+  const page = new RegExp(`^${path}(\\?[\\w=&-]*)?$`, "i").test(back) ? back.replace(/([?&])(error|done)=[\w-]*&?/g, "$1").replace(/[?&]$/, "") : path;
+  return (key: "error" | "done", code: string) => `${page}${page.includes("?") ? "&" : "?"}${key}=${code}`;
+};
+
+// Compared by name: the capability may be a separately bundled copy of the module.
+const refusedDrafts = (err: unknown) => ({ NoProductProfile: "no-profile", DraftLimitReached: "daily-limit" })[String((err as Error)?.name)];
+
+/** Posts: ask for a batch of drafts. Nothing is posted. */
+export async function startSocialBatch(channelId: string, formData: FormData) {
   const { orgId } = await requireSession();
+  const { capabilityId, path } = posterOf(channelId);
   const raw = { count: formData.get("count") ?? undefined, tone: formData.get("tone") ?? undefined, topic: String(formData.get("topic") ?? "") };
   try {
-    await startCapability(orgId, "linkedin-posts", raw, "/linkedin?error=invalid-input");
+    await startCapability(orgId, capabilityId, raw, `${path}?error=invalid-input`);
   } catch (err) {
-    // Compared by name: the capability may be a separately bundled copy of the module.
-    const refused = { NoProductProfile: "no-profile", DraftLimitReached: "daily-limit" }[String((err as Error)?.name)];
-    if (refused) redirect(`/linkedin?error=${refused}`);
+    const refused = refusedDrafts(err);
+    if (refused) redirect(`${path}?error=${refused}`);
     throw err;
   }
 }
 
-/** Only back to the LinkedIn page of this app. */
-const linkedInBack = (back: string) => {
-  const page = /^\/linkedin(\?[\w=&-]*)?$/i.test(back) ? back.replace(/([?&])(error|done)=[\w-]*&?/g, "$1").replace(/[?&]$/, "") : "/linkedin";
-  return (key: "error" | "done", code: string) => `${page}${page.includes("?") ? "&" : "?"}${key}=${code}`;
-};
-
-/** LinkedIn: keep a person's own wording for a post. */
-export async function saveLinkedInPost(postId: string, back: string, formData: FormData) {
+/**
+ * Posts: have one network's agent write its own version of a post from another network.
+ * The text is read from the stored post, never from the request. One draft comes back, for review like any other.
+ */
+export async function crossPostSocial(fromId: string, toId: string, postId: string, back: string) {
   const { orgId } = await requireSession();
-  const to = linkedInBack(back);
+  const from = posterOf(fromId);
+  const target = posterOf(toId);
+  const to = socialBack(from.path, back);
+  if (!UUID.test(postId) || from === target) redirect(to("error", "invalid-input"));
+  const found = await getDeps().db.withOrg(orgId, async (tx) => {
+    const [post] = await tx.query<{ body: string; angle: string }>(`select body, angle from ${from.channel.posts} where id = $1 and status <> 'dismissed'`, [postId]);
+    const [busy] = await tx.query<{ id: string }>(`select id from ${target.channel.batches} where status in ('queued', 'drafting') limit 1`);
+    return { post, busy: Boolean(busy) };
+  });
+  if (!found.post) redirect(to("error", "invalid-input"));
+  // A batch already being written would be returned as it is, and this post would not be reworded.
+  if (found.busy) redirect(to("error", "cross-busy"));
+  try {
+    await startCapability(orgId, target.capabilityId, { count: 1, adaptFrom: found.post.body, topic: found.post.angle.slice(0, 200) }, to("error", "invalid-input"));
+  } catch (err) {
+    const refused = refusedDrafts(err);
+    if (refused) redirect(to("error", refused));
+    throw err;
+  }
+}
+
+/** Posts: keep a person's own wording for a post. */
+export async function saveSocialPost(channelId: string, postId: string, back: string, formData: FormData) {
+  const { orgId } = await requireSession();
+  const { channel, path } = posterOf(channelId);
+  const to = socialBack(path, back);
   if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
-  const outcome = await getDeps().db.withOrg(orgId, (tx) => saveEdit(tx, postId, String(formData.get("body") ?? "")));
-  revalidatePath("/linkedin");
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => saveEdit(tx, channel, postId, String(formData.get("body") ?? "")));
+  revalidatePath(path);
   redirect(outcome === "ok" ? to("done", "saved") : to("error", outcome === "invalid" ? "length" : "invalid-input"));
 }
 
-/** LinkedIn: have the agent rewrite one draft in a tone. One more model call. */
-export async function rewriteLinkedInPost(postId: string, tone: string, back: string) {
+/** Posts: have the agent rewrite one draft in a tone. One more model call. */
+export async function rewriteSocialPost(channelId: string, postId: string, tone: string, back: string) {
   const { orgId } = await requireSession();
-  const to = linkedInBack(back);
-  if (!UUID.test(postId) || !isTone(tone)) redirect(to("error", "invalid-input"));
+  const { channel, path } = posterOf(channelId);
+  const to = socialBack(path, back);
+  if (!UUID.test(postId) || !isToneOf(channel, tone)) redirect(to("error", "invalid-input"));
   const { db, model, limits, prices } = getDeps();
-  const outcome = await rewritePost({ db, model, limits, prices, orgId }, postId, tone);
-  revalidatePath("/linkedin");
+  const outcome = await rewritePost({ db, model, limits, prices, orgId, channel }, postId, tone);
+  revalidatePath(path);
   const failed = { "not-found": "invalid-input", limit: "rewrite-limit", budget: "budget", failed: "rewrite-failed" }[outcome as string];
   redirect(failed ? to("error", failed) : to("done", "rewritten"));
 }
 
 /**
- * LinkedIn: record what a person decided about a draft (approved, posted, dismissed, or a draft again).
- * Nothing is posted: "posted" means they posted it on LinkedIn themselves.
+ * Posts: record what a person decided about a draft (approved, posted, dismissed, or a draft again).
+ * Nothing is posted: "posted" means they posted it on the network themselves.
  */
-export async function setLinkedInPostStatus(postId: string, status: string, back: string, formData: FormData) {
+export async function setSocialPostStatus(channelId: string, postId: string, status: string, back: string, formData: FormData) {
   const { orgId, email } = await requireSession();
-  const to = linkedInBack(back);
+  const { channel, path } = posterOf(channelId);
+  const to = socialBack(path, back);
   if (!UUID.test(postId) || !isPostStatus(status)) redirect(to("error", "invalid-input"));
-  const outcome = await getDeps().db.withOrg(orgId, (tx) => setPostStatus(tx, postId, status, email, String(formData.get("postLink") ?? "")));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => setPostStatus(tx, channel, postId, status, email, String(formData.get("postLink") ?? "")));
   revalidatePath("/", "layout");
   redirect(outcome === "ok" ? to("done", status) : to("error", outcome === "post-link" ? "post-link" : "invalid-input"));
 }
 
 /**
- * LinkedIn: post one approved post to the signed-in person's own LinkedIn account.
+ * Posts: send one approved post to the connected account (a person's LinkedIn, the organisation's Facebook Page).
  * Sends exactly the approved text; no model is involved.
  */
-export async function publishLinkedInPost(postId: string, back: string, formData: FormData) {
+export async function publishSocialPost(channelId: string, postId: string, back: string, formData: FormData) {
   const { orgId, userId, email } = await requireSession();
-  const to = linkedInBack(back);
-  const settings = linkedinSettings();
-  if (!settings) redirect(to("error", "not-configured"));
+  const poster = posterOf(channelId);
+  const to = socialBack(poster.path, back);
   if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
-  // Practice mode never builds the real client, so it cannot reach LinkedIn. The outcome to
-  // simulate is read only then.
-  const simulate = formData.get("simulate");
-  const api = settings.practice ? createPracticeLinkedInApi(isSimulation(simulate) ? simulate : "success") : createLinkedInApi();
-  const outcome = await publishPost(
-    { db: getDeps().db, api, encryptionKey: settings.encryptionKey, dailyPosts: settings.dailyPosts, practice: settings.practice },
-    { orgId, userId, email },
-    postId,
-  );
+  const outcome = await poster.publish({ orgId, userId, email }, postId, formData.get("simulate"));
   revalidatePath("/", "layout");
   const failed = {
+    "not-configured": "not-configured",
     "not-found": "post-gone",
     "not-connected": "not-connected",
     expired: "connect-expired",
@@ -379,15 +411,32 @@ export async function publishLinkedInPost(postId: string, back: string, formData
     rejected: "post-rejected",
     unconfirmed: "post-unconfirmed",
   }[outcome as string];
-  redirect(failed ? to("error", failed) : "/linkedin?show=posted&done=published");
+  redirect(failed ? to("error", failed) : `${poster.path}?show=posted&done=published`);
 }
 
-/** LinkedIn: forget the signed-in person's connection. */
-export async function disconnectLinkedIn() {
+/** Posts: forget the connection to the network. */
+export async function disconnectSocial(channelId: string) {
+  const { orgId, userId, email } = await requireSession();
+  const poster = posterOf(channelId);
+  await poster.disconnect({ orgId, userId, email });
+  revalidatePath(poster.path);
+  redirect(`${poster.path}?done=disconnected`);
+}
+
+/** Facebook: the person picks which of their Pages Markie may post to. */
+export async function chooseFacebookPage(pageId: string) {
   const { orgId, userId } = await requireSession();
-  await getDeps().db.withOrg(orgId, (tx) => removeConnection(tx, userId));
-  revalidatePath("/linkedin");
-  redirect("/linkedin?done=disconnected");
+  const settings = facebookSettings();
+  if (!settings || settings.practice) redirect("/facebook?error=not-configured");
+  if (!/^\d{1,30}$/.test(pageId)) redirect("/facebook?error=invalid-input");
+  let outcome: string;
+  try {
+    outcome = await choosePage(getDeps().db, settings.oauth, settings.encryptionKey, { orgId, userId }, pageId);
+  } catch {
+    outcome = "failed";
+  }
+  revalidatePath("/facebook");
+  redirect(outcome === "connected" ? "/facebook?done=connected" : "/facebook?error=connect-failed");
 }
 
 export async function stopAudit(auditId: string) {

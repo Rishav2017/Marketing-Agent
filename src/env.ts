@@ -41,6 +41,16 @@ const Env = z.object({
   MARKIE_LINKEDIN_PRACTICE: z.enum(["true", "false"]).default("false"),
   // Most posts one person may send to LinkedIn through Markie in 24 hours.
   MARKIE_LINKEDIN_DAILY_POSTS: z.coerce.number().int().min(1).max(20).default(3),
+  // Facebook direct posting to a Page. Both are needed, with MARKIE_ENCRYPTION_KEY, to offer "Connect Facebook".
+  FACEBOOK_APP_ID: z.string().optional(),
+  FACEBOOK_APP_SECRET: z.string().optional(),
+  // The Graph API version requests are sent to.
+  FACEBOOK_GRAPH_VERSION: z.string().regex(/^v\d{1,3}\.\d$/).default("v27.0"),
+  // Practice mode for trying direct posting without a Facebook app: connecting and posting are
+  // simulated and nothing is sent to Facebook. Ignored in production. Needs MARKIE_ENCRYPTION_KEY.
+  MARKIE_FACEBOOK_PRACTICE: z.enum(["true", "false"]).default("false"),
+  // Most posts one organisation may send to its Facebook Page through Markie in 24 hours.
+  MARKIE_FACEBOOK_DAILY_POSTS: z.coerce.number().int().min(1).max(20).default(5),
   // Public address of this app; the Google redirect URL is built from it.
   MARKIE_APP_URL: z.url().default("http://localhost:3000"),
 
@@ -62,6 +72,8 @@ const Env = z.object({
 
   // Most LinkedIn drafts one organisation may ask for in 24 hours. Each is one model call.
   MARKIE_LINKEDIN_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
+  // The same for Facebook drafts.
+  MARKIE_FACEBOOK_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
 
   // Most pages one site audit may crawl.
   MARKIE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).max(5000).default(100),

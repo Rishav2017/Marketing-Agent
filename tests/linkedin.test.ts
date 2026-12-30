@@ -394,7 +394,7 @@ describe("posting to LinkedIn", () => {
     const api = createStubLinkedInApi(opts);
     return { t, batchId, ids: all.map((p) => p.id), api, ctx: { db: t.db, api, encryptionKey: KEY, dailyPosts: 3 } };
   };
-  type Row = Post & { posted_via: string | null; linkedin_urn: string | null; publish_error: string | null; decided_by: string | null };
+  type Row = Post & { posted_via: string | null; remote_id: string | null; publish_error: string | null; decided_by: string | null };
   const row = async (db: Db, batchId: string) => (await posts(db, batchId))[0] as Row;
 
   it("stores the token encrypted and never hands it out", async () => {
@@ -421,7 +421,7 @@ describe("posting to LinkedIn", () => {
     expect(await publishPost(ctx, who, ids[0], NOW)).toBe("posted");
     expect(api.sent).toEqual([{ memberSub: "member-1", text: before.body }]);
     expect(await row(t.db, batchId)).toMatchObject({
-      status: "posted", posted_via: "api", linkedin_urn: "urn:li:share:7000000000000000001", decided_by: "me@example.com",
+      status: "posted", posted_via: "api", remote_id: "urn:li:share:7000000000000000001", decided_by: "me@example.com",
       post_url: "https://www.linkedin.com/feed/update/urn:li:share:7000000000000000001/",
     });
     // Pressing again finds nothing to send, and posting used no model.
@@ -536,7 +536,7 @@ describe("posting to LinkedIn", () => {
       expect((await t.db.withOrg(ORG, (tx) => getConnection(tx, USER)))!.practice).toBe(true);
       const practice = { ...ctx, api: createPracticeLinkedInApi(), practice: true };
       expect(await publishPost(practice, who, ids[0], NOW)).toBe("posted");
-      expect(await row(t.db, batchId)).toMatchObject({ status: "posted", posted_via: "practice", linkedin_urn: null, post_url: null });
+      expect(await row(t.db, batchId)).toMatchObject({ status: "posted", posted_via: "practice", remote_id: null, post_url: null });
       // Practice posts count towards the day's limit, so the limit can be seen working.
       expect(await publishPost({ ...practice, dailyPosts: 1 }, who, ids[0], NOW)).toBe("daily-cap");
     });

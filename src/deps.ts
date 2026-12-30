@@ -29,6 +29,8 @@ export type Deps = {
   seoMaxKeywords: number;
   /** Most LinkedIn drafts one organisation may ask for in 24 hours. Each is a model call. */
   linkedinDailyDrafts: number;
+  /** The same for Facebook drafts. */
+  facebookDailyDrafts: number;
   /** Most research searches one organisation may run in 24 hours: the source's account is shared. */
   researchDailySearches: number;
   /** The brain's cap on model cost per organisation per 7 days, across all agents. */
@@ -85,6 +87,7 @@ export function getDeps(): Deps {
       seoDailyLookups: e.MARKIE_SEO_DAILY_LOOKUPS,
       seoMaxKeywords: e.MARKIE_SEO_MAX_KEYWORDS,
       linkedinDailyDrafts: e.MARKIE_LINKEDIN_DAILY_DRAFTS,
+      facebookDailyDrafts: e.MARKIE_FACEBOOK_DAILY_DRAFTS,
       cms: createStubCms(e.MARKIE_STUB_CMS_DIR),
       limits: {
         maxModelSteps: e.MARKIE_MAX_MODEL_STEPS,

@@ -19,10 +19,12 @@ export function costUsd(usage: Pick<NodeUsage, "inputTokens" | "outputTokens">, 
 export type Subject =
   | { table: "runs"; ledgerColumn: "run_id" }
   | { table: "reddit_scans"; ledgerColumn: "scan_id" }
-  | { table: "linkedin_batches"; ledgerColumn: "linkedin_batch_id" };
+  | { table: "linkedin_batches"; ledgerColumn: "linkedin_batch_id" }
+  | { table: "facebook_batches"; ledgerColumn: "facebook_batch_id" };
 export const RUN_SUBJECT: Subject = { table: "runs", ledgerColumn: "run_id" };
 export const REDDIT_SCAN_SUBJECT: Subject = { table: "reddit_scans", ledgerColumn: "scan_id" };
 export const LINKEDIN_SUBJECT: Subject = { table: "linkedin_batches", ledgerColumn: "linkedin_batch_id" };
+export const FACEBOOK_SUBJECT: Subject = { table: "facebook_batches", ledgerColumn: "facebook_batch_id" };
 
 export async function spentSoFar(tx: Tx, runId: string, subject: Subject = RUN_SUBJECT): Promise<Spent> {
   const [row] = await tx.query<{ steps: number; cost: number }>(

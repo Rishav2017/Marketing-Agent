@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 
-const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true";
-/** A post longer than this is shown folded, as LinkedIn does. */
+/** A post longer than this is shown folded, as the networks do. */
 const FOLD_AT = 420;
 
 /**
@@ -62,14 +61,14 @@ export function PostEditor({ body, max, save }: { body: string; max: number; sav
   );
 }
 
-/** Copies the approved text and opens LinkedIn's own composer. The person pastes and posts it there. */
-export function CopyAndOpen({ body, quiet = false }: { body: string; quiet?: boolean }) {
+/** Copies the approved text and opens the network itself. The person pastes and posts it there. */
+export function CopyAndOpen({ body, name, url, quiet = false }: { body: string; name: string; url: string; quiet?: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const go = async () => {
     try {
       await navigator.clipboard.writeText(body);
       setState("copied");
-      window.open(COMPOSER, "_blank", "noopener,noreferrer");
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch {
       setState("failed");
     }
@@ -77,7 +76,7 @@ export function CopyAndOpen({ body, quiet = false }: { body: string; quiet?: boo
   return (
     <>
       <button type="button" className={quiet ? "secondary" : undefined} onClick={go}>
-        {state === "copied" ? "Copied. Paste it on LinkedIn" : "Copy and open LinkedIn"}
+        {state === "copied" ? `Copied. Paste it on ${name}` : `Copy and open ${name}`}
       </button>
       {state === "failed" && <span className="error small">Could not copy. Select the text and copy it by hand.</span>}
     </>

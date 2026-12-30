@@ -1,0 +1,53 @@
+import { getDeps } from "../deps";
+import { createFacebookApi, createPracticeFacebookApi } from "../facebook/api";
+import { facebookSettings } from "../facebook/oauth";
+import * as facebook from "../facebook/publish";
+import { createLinkedInApi, createPracticeLinkedInApi } from "../linkedin/api";
+import { linkedinSettings } from "../linkedin/oauth";
+import * as linkedin from "../linkedin/publish";
+import type { Channel, ChannelId } from "./channel";
+import { CHANNELS } from "./channels";
+import { isSimulation, type PublishOutcome } from "./publish";
+
+type Who = { orgId: string; userId: string; email: string };
+
+/** What the app needs to know about a network beyond its Channel: where it lives and how its account is used. */
+export type Poster = {
+  channel: Channel;
+  capabilityId: string;
+  path: string;
+  /** Posts one approved post. In practice mode the real client is never built, so nothing can reach the network. */
+  publish(who: Who, postId: string, simulate: unknown): Promise<PublishOutcome | "not-configured">;
+  disconnect(who: Who): Promise<void>;
+};
+
+export const POSTERS: Record<ChannelId, Poster> = {
+  linkedin: {
+    channel: CHANNELS.linkedin,
+    capabilityId: "linkedin-posts",
+    path: "/linkedin",
+    async publish(who, postId, simulate) {
+      const settings = linkedinSettings();
+      if (!settings) return "not-configured";
+      const api = settings.practice ? createPracticeLinkedInApi(isSimulation(simulate) ? simulate : "success") : createLinkedInApi();
+      return linkedin.publishPost({ db: getDeps().db, api, encryptionKey: settings.encryptionKey, dailyPosts: settings.dailyPosts, practice: settings.practice }, who, postId);
+    },
+    async disconnect(who) {
+      await getDeps().db.withOrg(who.orgId, (tx) => linkedin.removeConnection(tx, who.userId));
+    },
+  },
+  facebook: {
+    channel: CHANNELS.facebook,
+    capabilityId: "facebook-posts",
+    path: "/facebook",
+    async publish(who, postId, simulate) {
+      const settings = facebookSettings();
+      if (!settings) return "not-configured";
+      const api = settings.practice ? createPracticeFacebookApi(isSimulation(simulate) ? simulate : "success") : createFacebookApi(settings.oauth.version);
+      return facebook.publishPost({ db: getDeps().db, api, encryptionKey: settings.encryptionKey, dailyPosts: settings.dailyPosts, practice: settings.practice }, who, postId);
+    },
+    async disconnect(who) {
+      await getDeps().db.withOrg(who.orgId, (tx) => facebook.removeConnection(tx));
+    },
+  },
+};

@@ -1,3 +1,7 @@
+import { PostRejected, PostUnknown, type Simulation } from "../social/publish";
+
+export { isSimulation, SIMULATIONS, type Simulation } from "../social/publish";
+
 /**
  * The one thing Markie does on LinkedIn: publish a text post as the member who connected.
  * Replaceable, so tests never reach LinkedIn.
@@ -6,22 +10,15 @@ export type LinkedInApi = {
   publish(args: { accessToken: string; memberSub: string; text: string }): Promise<{ urn: string }>;
 };
 
-/** LinkedIn said no. Nothing was posted, so trying again later is safe. */
-export class LinkedInRejected extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-  /** The token is no longer accepted: the person has to connect again. */
-  get signInNeeded() {
-    return this.status === 401;
+/** LinkedIn said no. Nothing was posted, so trying again later is safe. A 401 means the person has to connect again. */
+export class LinkedInRejected extends PostRejected {
+  constructor(status: number, message: string) {
+    super(status, message, status === 401);
   }
 }
 
 /** No clear answer (timeout, network, server error): the post may or may not be on LinkedIn. */
-export class LinkedInUnknown extends Error {}
+export class LinkedInUnknown extends PostUnknown {}
 
 /** Where a post can be seen, from the id LinkedIn gave it. */
 export const postUrl = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
@@ -68,10 +65,6 @@ export function createLinkedInApi(doFetch: typeof fetch = fetch): LinkedInApi {
     },
   };
 }
-
-export const SIMULATIONS = ["success", "refused", "no-answer"] as const;
-export type Simulation = (typeof SIMULATIONS)[number];
-export const isSimulation = (v: unknown): v is Simulation => (SIMULATIONS as readonly unknown[]).includes(v);
 
 /**
  * Practice mode: behaves like LinkedIn and sends nothing anywhere. It makes no

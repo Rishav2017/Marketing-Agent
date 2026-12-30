@@ -288,6 +288,37 @@ are set. The drafting agent still has no way to post: posting is a separate step
 
 Not built yet: scheduling, learning from edits, analytics.
 
+
+## Facebook posts
+
+The Facebook agent drafts posts for the organisation's Facebook Page. It runs on the same core as the
+LinkedIn agent (`src/social`): one model call per post, the same rule-based warnings (a figure not in the
+product profile, a link, hype words), the same review states, and the same once-only posting. What is
+Facebook's own lives in `src/facebook`: its tones (warm, playful, clear), its writing instructions, its
+sign-in and its posting call. A new network is a `Channel`, two tables of the same shape, and its own
+sign-in and posting client.
+
+- **Drafts**: Channels > Facebook > Write posts. Up to `MARKIE_FACEBOOK_DAILY_DRAFTS` a day.
+- **From LinkedIn**: an approved or posted LinkedIn post has "Make a Facebook version". The Facebook agent
+  rewords it into one draft, reviewed like any other. The text is read from the stored post.
+- **Connect**: "Connect Facebook" sends the person to Facebook's own sign-in, asking for `pages_show_list`,
+  `pages_read_engagement` and `pages_manage_posts`. With one Page it is connected at once; with several the
+  person chooses, and only the chosen Page's token is kept (encrypted with `MARKIE_ENCRYPTION_KEY`). The
+  connection is one Page per organisation, and any member can post to it.
+- **Post**: "Post to Facebook" on an approved post sends exactly the approved text to `POST /{page-id}/feed`,
+  once. A refusal leaves the post approved with Facebook's reason. No answer leaves it "unconfirmed" for a
+  person to settle; it is never sent again. At most `MARKIE_FACEBOOK_DAILY_POSTS` a day for the Page.
+- **Practice mode**: `MARKIE_FACEBOOK_PRACTICE=true` (never in production) simulates connecting and posting.
+  Nothing is sent to Facebook, and such posts are labelled as practice posts for good.
+
+Setting up the real thing: create an app at developers.facebook.com, add Facebook Login, register
+`<MARKIE_APP_URL>/connect/facebook/callback`, and set `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. While the
+app is in development only people with a role on it can connect; other customers need Meta's review of
+`pages_manage_posts` and business verification.
+
+Not built: scheduling, images and video, reactions and comments, and learning from edits. The real sign-in
+and a real post have not been run yet; they need a Facebook app.
+
 ## SEO sections
 
 The sidebar's SEO group holds Growth Actions, Site Performance (Site Audit, Position Tracking),

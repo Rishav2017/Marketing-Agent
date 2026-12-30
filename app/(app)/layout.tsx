@@ -1,4 +1,5 @@
 import { ChevronDown, Crown, Link2, Puzzle } from "lucide-react";
+import Image from "next/image";
 import { cookies } from "next/headers";
 import { THEME_COOKIE, readTheme } from "@/app/theme";
 import { Icon } from "@/app/ui";
@@ -16,6 +17,8 @@ const CHANNELS: Record<string, { label: string; href: string; match?: string[]; 
   "reddit-threads": { label: "Reddit", href: "/reddit", icon: "chat" },
   "linkedin-posts": { label: "LinkedIn", href: "/linkedin", icon: "linkedin" },
 };
+/** Channels shown with their own logo instead of a line icon. */
+const LOGOS: Record<string, string> = { "reddit-threads": "/reddit.svg", "linkedin-posts": "/linkedin.svg" };
 const ORDER = Object.keys(CHANNELS);
 /** Agents that live behind the single SEO link, not in the channel list. */
 const IN_SEO_GROUP = ["seo-audit", "seo-domain", "seo-positions"];
@@ -70,7 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             const channel = CHANNELS[c.id];
             return channel ? (
               <NavLink key={c.id} href={channel.href} match={channel.match}>
-                <Icon name={channel.icon} /> {channel.label}
+                {LOGOS[c.id] ? <Image src={LOGOS[c.id]} alt="" width={18} height={18} unoptimized /> : <Icon name={channel.icon} />} {channel.label}
               </NavLink>
             ) : (
               <span key={c.id} className="nav-item">

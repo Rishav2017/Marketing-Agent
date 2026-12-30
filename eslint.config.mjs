@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".workflow-vitest/**",
     ".workflow-data/**",
+    // A separate app with its own checks.
+    "x-agent/**",
   ]),
 ]);
 

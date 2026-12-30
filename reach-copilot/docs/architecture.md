@@ -37,7 +37,8 @@ follows long jobs through server-sent events.
 - Research tools (`research/`) are MCP servers that find threads for fresh scans, tried in order.
   Only a read-only search is ever called. `research/matching.py` works out how from the tool's own
   description, so most need no code. Their places are not Google positions, so ranking scans
-  never use them.
+  never use them. With `REACH_RESEARCH_ORGANIZATION_ID`, one organization's tools search for all.
+  They are read and renewed in a session of that organization, never of the one searching.
 - Every failure is `{"error": {"code", "message", "request_id"}}`, plus `fields` for invalid
   input. Raise `ApiError(status, code, message)`. Validator messages must not quote the value.
 - Log with `structlog.get_logger()`: an event name and fields, never bodies, secrets or

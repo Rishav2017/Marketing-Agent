@@ -126,10 +126,10 @@ function Controls({ kind, discovery }: { kind: ScanKind; discovery: Discovery })
             Nothing is connected that can find threads.{" "}
             {can("manage_integrations") ? (
               <Link href={pagePath("/integrations")} className={linkClass}>
-                Connect a research tool
+                Open Integrations
               </Link>
             ) : (
-              "Ask an owner or admin to connect a research tool."
+              "Ask an owner or admin to look at Integrations."
             )}
           </p>
         ))}

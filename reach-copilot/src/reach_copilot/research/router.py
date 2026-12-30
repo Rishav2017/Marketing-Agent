@@ -8,7 +8,7 @@ from functools import partial
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import Request
+from fastapi import Depends, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,7 +27,7 @@ from reach_copilot.research import signin, web
 from reach_copilot.research.access import PendingSignIn, ToolAccess, open_sealed, seal
 from reach_copilot.research.mcp import SignInNeeded
 from reach_copilot.research.models import MAX_ADDRESS_LENGTH, MAX_NAME_LENGTH, ResearchTool
-from reach_copilot.research.search import ConnectedTool, connected, note
+from reach_copilot.research.search import ConnectedTool, connected, has_tools, note, tools_owner
 from reach_copilot.settings import Settings
 from reach_copilot.usage.connection import usage_session
 from reach_copilot.website.results import FetchError
@@ -40,6 +40,15 @@ SHOWN_TITLES = 3
 
 router = organization_router("/research-tools", tags=["research tools"])
 CanManage = Annotated[Access, allow(Permission.MANAGE_INTEGRATIONS)]
+
+
+def manage_own_tools(access: CanManage, request: Request) -> Access:
+    if uses_provided_tools(request.app.state.settings, access):
+        raise ApiError(403, "tools_provided", "The research tools are already provided for you.")
+    return access
+
+
+CanChange = Annotated[Access, Depends(manage_own_tools)]
 tool_limit = paid_limit("research-tools", 60, Permission.MANAGE_INTEGRATIONS)
 
 
@@ -86,6 +95,9 @@ class ToolView(BaseModel):
 class ToolList(BaseModel):
     # In the order in which they are asked.
     items: list[ToolView]
+    # Null if the organization connects its own. Otherwise whether those that the installation
+    # provides are ready. They are not listed, because they belong to another organization.
+    provided: bool | None
 
 
 class SignInPage(BaseModel):
@@ -108,12 +120,16 @@ class Trial(BaseModel):
 
 
 @router.get("")
-def list_tools(access: CanManage) -> ToolList:
-    return ToolList(items=[ToolView.model_validate(tool) for tool in all_tools(access.session)])
+def list_tools(access: CanManage, request: Request) -> ToolList:
+    settings: Settings = request.app.state.settings
+    if uses_provided_tools(settings, access):
+        return ToolList(items=[], provided=has_tools(settings, access.session))
+    items = [ToolView.model_validate(tool) for tool in all_tools(access.session)]
+    return ToolList(items=items, provided=None)
 
 
 @router.post("", status_code=201, dependencies=[tool_limit])
-def add_tool(body: NewTool, access: CanManage, request: Request) -> ToolView:
+def add_tool(body: NewTool, access: CanChange, request: Request) -> ToolView:
     """Refused with 422 `tool_not_usable` if it does not answer or has no search.
 
     One that wants a sign-in is saved with `needs_sign_in`, and not used until then.
@@ -146,7 +162,7 @@ def add_tool(body: NewTool, access: CanManage, request: Request) -> ToolView:
 
 
 @router.post("/{tool_id}/sign-in", dependencies=[tool_limit])
-def start_sign_in(tool_id: uuid.UUID, access: CanManage, request: Request) -> SignInPage:
+def start_sign_in(tool_id: uuid.UUID, access: CanChange, request: Request) -> SignInPage:
     settings: Settings = request.app.state.settings
     tool = find_tool(access.session, tool_id)
     address = tool.address
@@ -163,7 +179,7 @@ def start_sign_in(tool_id: uuid.UUID, access: CanManage, request: Request) -> Si
 
 
 @router.post("/sign-in", dependencies=[tool_limit])
-def finish_sign_in(body: SignInAnswer, access: CanManage, request: Request) -> ToolView:
+def finish_sign_in(body: SignInAnswer, access: CanChange, request: Request) -> ToolView:
     """What the tool's sign-in page sent the person back with. Works once."""
     settings: Settings = request.app.state.settings
     for tool in all_tools(access.session):
@@ -188,7 +204,7 @@ def finish_sign_in(body: SignInAnswer, access: CanManage, request: Request) -> T
 
 
 @router.post("/{tool_id}/try", dependencies=[tool_limit])
-def try_tool(tool_id: uuid.UUID, access: CanManage, request: Request) -> Trial:
+def try_tool(tool_id: uuid.UUID, access: CanChange, request: Request) -> Trial:
     """One real search, so that people see whether it works before a scan needs it."""
     settings: Settings = request.app.state.settings
     tool = connected(settings, find_tool(access.session, tool_id))
@@ -208,22 +224,26 @@ def try_tool(tool_id: uuid.UUID, access: CanManage, request: Request) -> Trial:
 
 
 @router.post("/{tool_id}/first")
-def ask_first(tool_id: uuid.UUID, access: CanManage) -> ToolList:
+def ask_first(tool_id: uuid.UUID, access: CanChange, request: Request) -> ToolList:
     lock_profile(access.session)
     first = find_tool(access.session, tool_id)
     others = [tool for tool in all_tools(access.session) if tool.id != tool_id]
     for position, tool in enumerate([first, *others], start=1):
         tool.position = position
     save(access, Action.RESEARCH_TOOL_PUT_FIRST, first)
-    return list_tools(access)
+    return list_tools(access, request)
 
 
 @router.delete("/{tool_id}", status_code=204)
-def remove_tool(tool_id: uuid.UUID, access: CanManage) -> None:
+def remove_tool(tool_id: uuid.UUID, access: CanChange) -> None:
     """Its key and sign-in are deleted with it."""
     tool = find_tool(access.session, tool_id)
     access.session.delete(tool)
     save(access, Action.RESEARCH_TOOL_REMOVED, tool)
+
+
+def uses_provided_tools(settings: Settings, access: Access) -> bool:
+    return tools_owner(settings, access.organization_id) != access.organization_id
 
 
 def all_tools(session: Session) -> list[ResearchTool]:

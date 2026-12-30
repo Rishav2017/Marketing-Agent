@@ -191,7 +191,7 @@ it("says what is missing when nothing can do the searches", async () => {
     ...researcher,
     "manage_integrations",
   ]);
-  expect(await screen.findByRole("link", { name: "Connect a research tool" })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "Open Integrations" })).toHaveAttribute(
     "href",
     `/organizations/${ORGANIZATION_ID}/integrations`,
   );

@@ -1,7 +1,8 @@
 """Searches with an organization's research tools, in order, until one answers."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -20,6 +21,7 @@ from reach_copilot.research.matching import SearchCall, choose_search, failure, 
 from reach_copilot.research.mcp import McpClient, SignInNeeded
 from reach_copilot.research.models import ResearchTool
 from reach_copilot.settings import Settings
+from reach_copilot.tenancy import ORGANIZATION
 from reach_copilot.usage.connection import usage_session
 
 # More than Google's ten: these tools give no second page.
@@ -114,11 +116,17 @@ class ResearchSearch:
 
     name = web.NAME
 
-    def __init__(self, tools: list[ConnectedTool], session_for: Callable[[], Session]) -> None:
+    def __init__(
+        self,
+        tools: list[ConnectedTool],
+        session_for: Callable[[], Session],
+        organization_id: uuid.UUID,
+    ) -> None:
+        """`session_for` opens the organization that owns the tools, not the one searching."""
         self._tools = tools
         self._session_for = session_for
         # Two organizations, or two sets of tools, must not share remembered answers.
-        self.cache_scope = ":".join(str(tool.id) for tool in tools)
+        self.cache_scope = ":".join(str(part) for part in [organization_id, *(t.id for t in tools)])
 
     def search(
         self,
@@ -176,8 +184,25 @@ def ready_tools(session: Session) -> list[ResearchTool]:
     )
 
 
-def has_tools(session: Session) -> bool:
-    return bool(ready_tools(session))
+def tools_owner(settings: Settings, organization_id: uuid.UUID) -> uuid.UUID:
+    """Whose tools this organization searches with: the installation's, or else its own."""
+    return settings.research_organization_id or organization_id
+
+
+@contextmanager
+def tools_session(settings: Settings, session: Session) -> Iterator[Session]:
+    """A session that sees the tools this session's organization searches with, and only those."""
+    owner = tools_owner(settings, session.info[ORGANIZATION])
+    if owner == session.info[ORGANIZATION]:
+        yield session
+        return
+    with usage_session(database_url(settings), owner) as shared:
+        yield shared
+
+
+def has_tools(settings: Settings, session: Session) -> bool:
+    with tools_session(settings, session) as owning:
+        return bool(ready_tools(owning))
 
 
 def connected(settings: Settings, tool: ResearchTool) -> ConnectedTool:
@@ -188,8 +213,11 @@ def connected(settings: Settings, tool: ResearchTool) -> ConnectedTool:
 def build_research(
     settings: Settings, session: Session, organization_id: uuid.UUID
 ) -> ResearchSearch | None:
-    """None if the organization has no tool that is ready."""
-    tools = [connected(settings, tool) for tool in ready_tools(session)]
+    """None if there is no tool that is ready."""
+    with tools_session(settings, session) as owning:
+        tools = [connected(settings, tool) for tool in ready_tools(owning)]
     if not tools:
         return None
-    return ResearchSearch(tools, partial(usage_session, database_url(settings), organization_id))
+    owner = tools_owner(settings, organization_id)
+    session_for = partial(usage_session, database_url(settings), owner)
+    return ResearchSearch(tools, session_for, organization_id)

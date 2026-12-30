@@ -50,7 +50,7 @@ const SERVICES: Record<string, ServiceWords> = {
   google_search: {
     name: "Google search",
     without:
-      "Ranking scans need it. Fresh scans use your research tools instead, if you connected any.",
+      "Ranking scans need it. Fresh scans can use research tools instead.",
     standIn: "The stand-in finds made-up sample threads.",
   },
   embeddings: {

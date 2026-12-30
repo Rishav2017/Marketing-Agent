@@ -3,6 +3,7 @@
 from ipaddress import IPv4Network, IPv6Network
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from uuid import UUID
 
 from pydantic import (
     BeforeValidator,
@@ -76,6 +77,9 @@ class Settings(BaseSettings):
     # tool that the organization connected.
     search_provider: Literal["none", "fake", "serper"] = "fake"
     serper_api_key: SecretStr | None = None
+    # The organization whose research tools search for everyone. Its owner signs in to them once,
+    # and nobody else can connect their own. Empty means that each organization connects its own.
+    research_organization_id: UUID | None = None
     # The most Google searches any organization may make in a calendar month (UTC), whatever
     # its plan allows.
     search_monthly_budget: NonNegativeInt = 10_000

@@ -30,7 +30,12 @@ from sqlalchemy.orm import Session
 
 from reach_copilot.discovery.budget import kept_for_ranking
 from reach_copilot.discovery.fresh_models import FreshCheck
-from reach_copilot.discovery.google import google_is_set_up, google_search, research_search
+from reach_copilot.discovery.google import (
+    google_is_set_up,
+    google_search,
+    research_is_set_up,
+    research_search,
+)
 from reach_copilot.discovery.models import DiscoverySettings
 from reach_copilot.discovery.searches import (
     has_fresh_searches,
@@ -55,7 +60,6 @@ from reach_copilot.providers.metered_search import (
 )
 from reach_copilot.providers.search import PAGE_SIZE, Freshness
 from reach_copilot.providers.services import Service
-from reach_copilot.research.search import has_tools
 from reach_copilot.scoring.jobs import scoring_afterwards
 from reach_copilot.tenancy import ORGANIZATION, all_organizations_session, organization_session
 from reach_copilot.threads.models import SearchFeed
@@ -102,13 +106,15 @@ def start_fresh_scan(broker: Broker, session: Session, started_by: uuid.UUID | N
             409, "nothing_to_search", "Add a keyword, a competitor or a search query first."
         )
     if not can_search(session):
-        raise ApiError(409, "no_search_tool", "Connect a research tool under Integrations first.")
+        raise ApiError(
+            409, "no_search_tool", "No Reddit search is connected yet. See Integrations."
+        )
     return find_fresh_threads.start(broker, session, started_by)
 
 
 def can_search(session: Session) -> bool:
     """Whether anything can look for fresh threads: a research tool, or else Google."""
-    return google_is_set_up() or has_tools(session)
+    return google_is_set_up() or research_is_set_up(session)
 
 
 def running_fresh_scan(session: Session) -> JobRun | None:
@@ -354,8 +360,8 @@ def unavailable(session: Session, service: Service, error: ProviderError) -> Run
     if service == Service.RESEARCH_TOOLS:
         return RunFailed(
             "research_tools_unavailable",
-            "None of your research tools could search. The threads found so far are saved."
-            " Integrations shows what is wrong with each.",
+            "The Reddit search is not answering. The threads found so far are saved."
+            " Integrations shows its state.",
         )
     return RunFailed(
         "search_unavailable",

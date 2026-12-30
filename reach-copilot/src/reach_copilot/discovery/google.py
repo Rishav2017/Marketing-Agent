@@ -12,7 +12,7 @@ from reach_copilot.providers.build import build_google_search
 from reach_copilot.providers.metered_search import GoogleSearch
 from reach_copilot.providers.uses import Use
 from reach_copilot.redis_client import build_redis
-from reach_copilot.research.search import build_research
+from reach_copilot.research.search import build_research, has_tools
 from reach_copilot.settings import Settings
 from reach_copilot.tenancy import ORGANIZATION
 from reach_copilot.usage.connection import usage_session
@@ -39,8 +39,12 @@ def google_search() -> GoogleSearch:
     )
 
 
+def research_is_set_up(session: Session) -> bool:
+    return has_tools(Settings(), session)
+
+
 def research_search(session: Session) -> GoogleSearch | None:
-    """The research tools of this session's organization, with the same budget and records.
+    """The research tools for this session's organization, with the same budget and records.
 
     None if it has none that is ready. Never use this for rankings.
     """

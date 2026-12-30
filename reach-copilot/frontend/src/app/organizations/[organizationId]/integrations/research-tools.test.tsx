@@ -45,7 +45,7 @@ it("connects the suggested tool and goes to its sign-in page", async () => {
   const user = userEvent.setup();
   let items: (typeof dialog)[] = [];
   const calls = stubBackend({
-    "GET /research-tools": () => ({ items }),
+    "GET /research-tools": () => ({ items, provided: null }),
     "POST /research-tools": () => {
       items = [dialog];
       return dialog;
@@ -66,10 +66,22 @@ it("connects the suggested tool and goes to its sign-in page", async () => {
   await expectNoAccessibilityProblems();
 });
 
+it.each([
+  [true, "Connected"],
+  [false, "Not available"],
+])("offers nothing to connect when the search is provided", async (provided, state) => {
+  stubBackend({ "GET /research-tools": () => ({ items: [], provided }) });
+  show();
+  expect(await screen.findByText(state)).toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Dialog/)).not.toBeInTheDocument();
+  await expectNoAccessibilityProblems();
+});
+
 it.each(["javascript:alert(1)", "http://login.example/"])("never goes to %s", async (url) => {
   const user = userEvent.setup();
   stubBackend({
-    "GET /research-tools": () => ({ items: [dialog] }),
+    "GET /research-tools": () => ({ items: [dialog], provided: null }),
     "POST /research-tools/tool-1/sign-in": () => ({ url }),
   });
   show();
@@ -88,7 +100,7 @@ it("shows the state of each tool, tries one and asks another first", async () =>
   const broken = { ...other, problem: "It answered with error 503." };
   let items = [works, broken];
   stubBackend({
-    "GET /research-tools": () => ({ items }),
+    "GET /research-tools": () => ({ items, provided: null }),
     "POST /research-tools/tool-1/try": () => ({
       tool: works,
       found: 7,
@@ -97,6 +109,7 @@ it("shows the state of each tool, tries one and asks another first", async () =>
     "POST /research-tools/tool-2/try": () =>
       refusal(422, "tool_not_usable", "It took too long to answer."),
     "POST /research-tools/tool-2/first": () => ({
+      provided: null,
       items: (items = [broken, works]),
     }),
   });
@@ -123,7 +136,7 @@ it("adds another tool with a key, and removes one", async () => {
   const user = userEvent.setup();
   let items = [dialog];
   const calls = stubBackend({
-    "GET /research-tools": () => ({ items }),
+    "GET /research-tools": () => ({ items, provided: null }),
     "POST /research-tools": () => {
       items = [dialog, other];
       return other;

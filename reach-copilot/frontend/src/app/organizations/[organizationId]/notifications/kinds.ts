@@ -43,7 +43,7 @@ function toPublished({ published_reply_id }: Payload) {
 const SERVICES: Record<string, string> = {
   ai: "The AI service",
   google_search: "Google search",
-  research_tools: "Your research tools",
+  research_tools: "The Reddit search",
   embeddings: "The service that searches your knowledge base",
 };
 

@@ -17,7 +17,7 @@ const services = {
     { engine: "gemini", state: "not_set_up" },
   ],
 };
-const noTools = { "GET /research-tools": () => ({ items: [] }) };
+const noTools = { "GET /research-tools": () => ({ items: [], provided: null }) };
 const app = {
   enabled: true,
   subreddit: "acmehelp",

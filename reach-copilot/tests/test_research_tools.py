@@ -208,7 +208,7 @@ def test_a_tool_is_checked_added_tried_and_removed(internet, owner, first, sessi
 
     assert problem(add(owner, first)) == (409, "already_added")
     assert owner.delete(path(first, f"/{tool['id']}")).status_code == 204
-    assert owner.get(path(first)).json() == {"items": []}
+    assert owner.get(path(first)).json() == {"items": [], "provided": None}
     actions = session.scalars(select(AuditLog.action).order_by(AuditLog.number)).all()
     assert actions == ["research_tool_added", "research_tool_removed"]
 
@@ -284,7 +284,7 @@ def test_only_those_who_manage_integrations_reach_the_tools(
     assert client.get(path(first)).status_code == (200 if allowed else 403)
     assert client.post(path(first, f"/{tool_id}/try")).status_code == (200 if allowed else 403)
     assert outsider.get(path(first)).status_code == 404
-    assert outsider.get(path(second)).json() == {"items": []}
+    assert outsider.get(path(second)).json() == {"items": [], "provided": None}
     for end in ("try", "sign-in", "first"):
         assert outsider.post(path(second, f"/{tool_id}/{end}")).status_code == 404
     assert outsider.delete(path(second, f"/{tool_id}")).status_code == 404
@@ -604,10 +604,89 @@ def test_without_google_only_research_tools_can_scan(
 
     assert shown() == (False, False)
     with session_for(first) as own:
-        with pytest.raises(ApiError, match="research tool"):
+        with pytest.raises(ApiError, match="No Reddit search"):
             fresh.start_fresh_scan(broker, own, None)
         own.rollback()
         with pytest.raises(ApiError, match="Google"):
             ranking.start_ranking_scan(broker, own, None)
     connect(session, first, DIALOG, 1)
     assert shown() == (False, True)
+
+
+# One account for everyone
+
+
+@pytest.fixture
+def shared(monkeypatch, app, test_settings, organizations):
+    """The second organization's tools search for everyone."""
+    settings = test_settings.model_copy(
+        update={"search_provider": "none", "research_organization_id": organizations[1].id}
+    )
+    monkeypatch.setattr(google, "Settings", lambda: settings)
+    monkeypatch.setattr(app.state, "settings", settings)
+    return organizations[1]
+
+
+def test_one_account_searches_for_everyone(
+    test_environment, shared, scan, session, first, internet, client_for
+):
+    row = connect(session, shared, DIALOG, 1)
+    row.last_worked_at = None
+    connect(session, first, OTHER, 1)  # Connected before the installation provided one.
+    assert scan().status == "succeeded"
+    assert {address for address, _ in internet.calls} == {DIALOG}
+    found = session.scalars(select(Thread)).all()
+    assert found and {thread.organization_id for thread in found} == {first.id}
+    session.refresh(row)
+    assert row.last_worked_at
+
+
+def test_the_shared_sign_in_is_renewed_for_whoever_searches(
+    test_environment, shared, scan, session, internet, test_settings
+):
+    row = signed_in(session, shared, test_settings, expires_at=NOW)
+    before = row.access_encrypted
+    internet.tokens[DIALOG] = {"token-0"}
+    scan()
+    session.refresh(row)
+    assert row.access_encrypted != before
+    assert not row.needs_sign_in
+
+
+def test_others_cannot_see_or_change_the_shared_tools(
+    shared, session, first, owner, client_for, internet
+):
+    listed = path(first)
+    assert owner.get(listed).json() == {"items": [], "provided": False}
+    row = connect(session, shared, DIALOG, 1)
+    answer = owner.get(listed)
+    assert answer.json() == {"items": [], "provided": True}
+    for method, end in [
+        ("POST", ""),
+        ("POST", "/sign-in"),
+        ("POST", f"/{row.id}/sign-in"),
+        ("POST", f"/{row.id}/try"),
+        ("POST", f"/{row.id}/first"),
+        ("DELETE", f"/{row.id}"),
+    ]:
+        body = {"name": "Mine", "address": OTHER} if not end else {"code": "a", "state": "b"}
+        refused = owner.request(method, path(first, end), json=body)
+        assert problem(refused) == (403, "tools_provided"), end
+    assert internet.calls == []
+
+    admin = client_for(shared, Role.OWNER)
+    [tool] = admin.get(path(shared)).json()["items"]
+    assert tool["id"] == str(row.id)
+    assert admin.post(path(shared, f"/{row.id}/try")).status_code == 200
+
+
+def test_answers_from_the_shared_account_are_remembered_apart(
+    shared, session, organizations, test_settings
+):
+    connect(session, shared, DIALOG, 1)
+    settings = google.Settings()
+    scopes = set()
+    for organization in organizations:
+        with google.usage_session(google.database_url(settings), organization.id) as own:
+            scopes.add(build_research(settings, own, organization.id).cache_scope)
+    assert len(scopes) == 2

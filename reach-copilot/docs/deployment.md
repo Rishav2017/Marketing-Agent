@@ -247,6 +247,14 @@ Without Google, set `REACH_SEARCH_PROVIDER=none`. There are then no ranking scan
 use the research tools that each organization connects under Integrations. Changing
 `REACH_SESSION_SECRET` makes their saved keys unreadable, so they must be connected again.
 
+To search for everyone with one account, set `REACH_RESEARCH_ORGANIZATION_ID` to the ID of one of
+your own organizations; it is in the address of its pages. Whoever manages its integrations signs
+in to the tools once. All other organizations then search through them, see only whether the
+search is available, and cannot connect their own. Every organization keeps its own monthly
+limit, but the account's own limits are shared by all. If the sign-in ends, fresh scans stop for
+everyone until someone signs in again, so also add a second tool. Check that the tool's terms
+allow use for your customers.
+
 The app starts without real AI services, but refuses to use the fake ones in production:
 
 | Setting | Value |

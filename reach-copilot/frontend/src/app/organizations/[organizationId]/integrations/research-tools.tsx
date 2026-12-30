@@ -31,7 +31,11 @@ export const toolSchema = z.object({
 });
 type Tool = z.infer<typeof toolSchema>;
 
-const listSchema = z.object({ items: z.array(toolSchema) });
+const listSchema = z.object({
+  items: z.array(toolSchema),
+  // Null if the organization connects its own tools. Else whether the provided ones are ready.
+  provided: z.boolean().nullable(),
+});
 const trialSchema = z.object({
   tool: toolSchema,
   found: z.number(),
@@ -49,7 +53,7 @@ export function useResearchToolsKey() {
   return ["organizations", useOrganization().id, "research-tools"];
 }
 
-/** Tools the organization connects itself. They find threads for its fresh scans, in order. */
+/** They find threads for fresh scans. Connected by the organization, or provided for everyone. */
 export function ResearchTools() {
   const { apiPath } = useOrganization();
   const queryKey = useResearchToolsKey();
@@ -58,6 +62,8 @@ export function ResearchTools() {
     queryFn: ({ signal }) => api.get(apiPath("/research-tools"), listSchema, { signal }),
   });
   const tools = query.data?.items;
+  const provided = query.data?.provided ?? null;
+  if (provided !== null) return <ProvidedTools ready={provided} />;
   return (
     <Card
       title="Research tools"
@@ -85,6 +91,20 @@ export function ResearchTools() {
           {tools.length === 0 && <AddTool />}
         </>
       )}
+    </Card>
+  );
+}
+
+function ProvidedTools({ ready }: { ready: boolean }) {
+  return (
+    <Card
+      title="Reddit search"
+      description="Finds new Reddit threads for your fresh scans. It is included, so you have nothing to connect."
+      actions={
+        <Badge tone={ready ? "success" : "warning"}>{ready ? "Connected" : "Not available"}</Badge>
+      }
+    >
+      {!ready && <p>It is not available at the moment. Fresh scans wait until it is back.</p>}
     </Card>
   );
 }

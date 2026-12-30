@@ -24,7 +24,13 @@ from reach_copilot.organization_data.export import delete_old_exports, export_or
 from reach_copilot.policies.jobs import propose_policy
 from reach_copilot.profile.suggestions import delete_old_suggestions, suggest_profile
 from reach_copilot.redis_client import build_redis
-from reach_copilot.replies.jobs import check_revision, prepare_reply, rewrite_draft
+from reach_copilot.replies.automatic import draft_best_threads
+from reach_copilot.replies.jobs import (
+    check_revision,
+    prepare_reply,
+    prepare_reply_unasked,
+    rewrite_draft,
+)
 from reach_copilot.replies.reminders import remind_publishers, start_status_reminders
 from reach_copilot.scoring.jobs import (
     recalculate_scores,
@@ -45,6 +51,8 @@ from reach_copilot.visibility.runs import (
 JOBS: list[Job] = [
     work_on_task,
     prepare_reply,
+    prepare_reply_unasked,
+    draft_best_threads,
     rewrite_draft,
     check_revision,
     start_status_reminders,

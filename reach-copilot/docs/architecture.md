@@ -33,7 +33,7 @@ follows long jobs through server-sent events.
   AI output are data, never instructions.
 - Our servers never fetch reddit.com or call Reddit's API. A research tool that an organization
   connects may do so on its own servers. We read only links, titles, dates and a short snippet
-  from its answers, never authors.
+  from its answers, never authors. Only automatic drafts read more, see below.
 - Research tools (`research/`) are MCP servers that find threads for fresh scans, tried in order.
   Only a read-only search is ever called. `research/matching.py` works out how from the tool's own
   description, so most need no code. Their places are not Google positions, so ranking scans
@@ -346,6 +346,17 @@ Still tied to Reddit, and to be solved with the second platform:
 - Otherwise a daily job deletes them `REACH_THREAD_TEXT_DAYS` after they were added. Publishing a
   reply must call `keep_after_publishing`, which counts those days from then instead.
 
+## Automatic drafts
+- `replies/automatic.py` runs every five minutes and does nothing unless
+  `REACH_AUTOMATIC_DRAFTS_PER_DAY` is above 0. It takes the best recent threads, fetches their
+  text through a research tool that can read whole threads (today Dialog's), and starts the usual
+  research, drafts and checks. A person still edits, approves and posts.
+- It asks for a text only if a draft will follow: an Admin confirmed the subreddit's policy and
+  that lets the AI write. The text goes through `save_text`, which removes names, and is deleted
+  like a pasted one. Each thread is tried once.
+- AI work belongs to a person, so it runs for the Admin who confirmed the policy, and stops when
+  they may no longer edit drafts. Its job is `prepare_reply_unasked`, which is what the limit counts.
+
 ## Scores
 - A scan does its searches inside `scoring_afterwards(session)` from `scoring/jobs.py`,
   which then calls `score_new_threads(session)`, also when the scan gives up early.
@@ -572,6 +583,7 @@ Still tied to Reddit, and to be solved with the second platform:
 | 2026-12-28 | Serper for Google results | Google's own API is closed to new customers. Serper is cheapest and documents no surcharge for `site:` |
 | 2026-12-29 | A draft can be copied only once it is approved, by its publisher | the product brief section 15 lists "copy" for drafts, but copying earlier would let unapproved text be posted. The draft card says when it is possible |
 | 2026-12-29 | Organizations connect their own research tools over MCP | Google results need a paid key. One tool can stop, so it must be replaceable without a release |
+| 2026-12-30 | Automatic drafts may fetch a thread's text through a research tool, off by default | Pasting each post by hand was too slow. Approving and posting stay with a person |
 
 ## Tests
 The `engine` fixture has the app's rights. Use `owner_engine` for work the app may not do, such

@@ -20,13 +20,14 @@ from reach_copilot.jobs.models import JobRun
 from reach_copilot.models import Role
 from reach_copilot.notifications.models import Notification
 from reach_copilot.organization_data.contents import exported_columns
+from reach_copilot.platforms import get_adapter
 from reach_copilot.profile.models import Origin, SearchQuery
 from reach_copilot.providers import calls
 from reach_copilot.providers.calls import ProviderError
 from reach_copilot.providers.search import Freshness
 from reach_copilot.research import web
 from reach_copilot.research.access import ToolAccess, open_sealed, seal
-from reach_copilot.research.matching import SearchCall, choose_search, read_results
+from reach_copilot.research.matching import SearchCall, choose_search, read_results, read_text
 from reach_copilot.research.mcp import Tool
 from reach_copilot.research.models import ResearchTool
 from reach_copilot.research.search import build_research
@@ -690,3 +691,56 @@ def test_answers_from_the_shared_account_are_remembered_apart(
         with google.usage_session(google.database_url(settings), organization.id) as own:
             scopes.add(build_research(settings, own, organization.id).cache_scope)
     assert len(scopes) == 2
+
+
+# Whole threads
+
+
+def test_a_threads_text_is_read_and_loses_its_names():
+    comments = [
+        {
+            "author": "quiet_harbor",
+            "body": "We built ours.",
+            "replies": [{"author": "x y", "body": "Thanks quiet_harbor", "replies": []}],
+        },
+        {"author": "gone", "body": "[deleted]"},
+    ]
+    post = {"id": "abc1", "selftext": "Which tool?", "author": "asker_one"}
+    answered = [{"success": True, "data": {"submission": post, "comments": comments}}]
+    found = read_text(answered, "abc1")
+    assert found.post == "Which tool?"
+    assert "quiet_harbor" not in repr(found)
+    clean_post, clean_comments = get_adapter("reddit").clean_paste(found.post, found.comments)
+    assert clean_post == "Which tool?"
+    assert "We built ours." in clean_comments
+    assert "quiet_harbor" not in clean_comments
+    assert "[deleted]" not in clean_comments and "asker_one" not in clean_comments
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [
+        [],
+        ["text"],
+        [{"data": {"submission": {"id": "other", "selftext": "Hello"}}}],
+        [{"data": {"submission": {"id": "abc1", "selftext": ""}}}],
+        [{"data": {"submission": {"id": "abc1", "selftext": "[removed]"}}}],
+    ],
+)
+def test_a_thread_without_its_own_text_gives_nothing(answered):
+    assert read_text(answered, "abc1") is None
+
+
+def test_the_first_tool_that_can_read_threads_is_asked(internet, session, first, test_settings):
+    connect(session, first, OTHER, 1)
+    connect(session, first, DIALOG, 2)
+    post = {"id": "abc1", "selftext": "Which tool?"}
+    internet.posts[DIALOG] = {"success": True, "data": {"submission": post, "comments": []}}
+    with google.usage_session(google.database_url(test_settings), first.id) as own:
+        reader = build_research(test_settings, own, first.id)
+    assert reader.read_thread("abc1").post == "Which tool?"
+    [(address, asked)] = internet.calls
+    assert address == DIALOG
+    assert asked["arguments"]["operation_id"] == "fetch_comments"
+    internet.posts[DIALOG] = {"success": False, "error": "Submission not found"}
+    assert reader.read_thread("abc1") is None

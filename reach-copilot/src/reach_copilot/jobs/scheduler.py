@@ -26,6 +26,7 @@ from reach_copilot.notifications.jobs import delete_old_notifications, send_noti
 from reach_copilot.organization_data.export import delete_old_exports
 from reach_copilot.profile.suggestions import delete_old_suggestions
 from reach_copilot.redis_client import build_redis
+from reach_copilot.replies.automatic import draft_best_threads
 from reach_copilot.replies.reminders import start_status_reminders
 from reach_copilot.scoring.jobs import start_daily_scoring
 from reach_copilot.settings import Settings
@@ -78,6 +79,7 @@ SCHEDULES: list[Schedule] = [
     Schedule(start_status_reminders, "day", hour=8),
     Schedule(start_weekly_ranking_scans, "week", hour=1),
     Schedule(start_daily_fresh_scans, "day", hour=DAILY_HOUR),
+    Schedule(draft_best_threads, "five_minutes"),
     Schedule(delete_old_thread_text, "day", hour=3),
     Schedule(delete_old_answers, "day", hour=3),
     Schedule(delete_old_exports, "five_minutes"),

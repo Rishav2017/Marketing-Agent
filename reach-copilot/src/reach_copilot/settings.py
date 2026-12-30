@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     llm_models: dict[Purpose, str] = {}
     # New threads the AI scores for one organization within 24 hours.
     scoring_daily_limit: NonNegativeInt = 500
+    # Threads for which the AI writes drafts by itself, for one organization within 24 hours. Their
+    # text comes from a research tool. 0 means that a person adds the text and asks for drafts.
+    automatic_drafts_per_day: NonNegativeInt = 0
     # Used instead of usage/plans.toml and usage/prices.toml.
     plans_file: Path | None = None
     prices_file: Path | None = None

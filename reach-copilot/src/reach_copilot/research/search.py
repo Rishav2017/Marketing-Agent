@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
+from typing import Any
 
 import structlog
 from sqlalchemy import select
@@ -17,7 +18,15 @@ from reach_copilot.providers.calls import ProviderError
 from reach_copilot.providers.search import Freshness, SearchResult
 from reach_copilot.research import signin, web
 from reach_copilot.research.access import ToolAccess, open_sealed, seal
-from reach_copilot.research.matching import SearchCall, choose_search, failure, read_results
+from reach_copilot.research.matching import (
+    FoundText,
+    SearchCall,
+    choose_search,
+    failure,
+    read_results,
+    read_text,
+    thread_arguments,
+)
 from reach_copilot.research.mcp import McpClient, SignInNeeded
 from reach_copilot.research.models import ResearchTool
 from reach_copilot.settings import Settings
@@ -48,14 +57,22 @@ class ConnectedTool:
     def search(
         self, session_for: Callable[[], Session], query: str, freshness: Freshness, timeout: float
     ) -> list[SearchResult]:
+        return self.signed_in(session_for, lambda: self._search(query, freshness, timeout))
+
+    def read_thread(
+        self, session_for: Callable[[], Session], external_id: str, timeout: float
+    ) -> FoundText | None:
+        return self.signed_in(session_for, lambda: self._read_thread(external_id, timeout))
+
+    def signed_in[T](self, session_for: Callable[[], Session], work: Callable[[], T]) -> T:
         self.stay_signed_in(session_for)
         try:
-            return self._search(query, freshness, timeout)
+            return work()
         except SignInNeeded:
             if self.access is None or self.access.refresh_token is None:
                 raise
         self.renew(session_for)
-        return self._search(query, freshness, timeout)
+        return work()
 
     def connect(self, timeout: float) -> tuple[McpClient, SearchCall]:
         if self._client and self._call:
@@ -70,18 +87,31 @@ class ConnectedTool:
 
     def _search(self, query: str, freshness: Freshness, timeout: float) -> list[SearchResult]:
         client, call = self.connect(timeout)
+        answer = self._ask(client, call.tool, call.arguments(query, freshness, RESULTS), timeout)
+        return read_results(answer, freshness, RESULTS)
+
+    def _read_thread(self, external_id: str, timeout: float) -> FoundText | None:
+        client, call = self.connect(timeout)
+        arguments = thread_arguments(call.tool, external_id)
+        if arguments is None:
+            raise ProviderError(web.NAME, "It cannot read whole threads.")
+        return read_text(self._ask(client, call.tool, arguments, timeout), external_id)
+
+    def _ask(
+        self, client: McpClient, tool: str, arguments: dict[str, Any], timeout: float
+    ) -> list[Any]:
         try:
-            answer = client.call(call.tool, call.arguments(query, freshness, RESULTS), timeout)
+            answer = client.call(tool, arguments, timeout)
         except ProviderError:
             self._client = None  # Its session may have ended, so the next try says hello again.
             raise
         if reason := failure(answer):
             log.warning("research_tool_refused", tool_id=str(self.id), reason=reason[:200])
-            # A subreddit that is private or gone has no threads for us. The tool still works.
+            # What is private or gone has nothing for us. The tool still works.
             if any(word in reason.lower() for word in ("not found", "forbidden", "redirect")):
                 return []
             raise ProviderError(web.NAME, "It could not search just now.", retryable=True)
-        return read_results(answer, freshness, RESULTS)
+        return answer
 
     def stay_signed_in(self, session_for: Callable[[], Session]) -> None:
         if self.access and self.access.refresh_token and signin.is_ending(self.access):
@@ -150,6 +180,16 @@ class ResearchSearch:
                 continue
             note(self._session_for, tool.id, None)
             return results[:limit]
+        raise error
+
+    def read_thread(self, external_id: str, timeout: float = 30) -> FoundText | None:
+        """The text of a thread, from the first tool that can read it. None if it has none."""
+        error = ProviderError(self.name, "no research tool is connected")
+        for tool in self._tools:
+            try:
+                return tool.read_thread(self._session_for, external_id, timeout)
+            except ProviderError as failed:  # Not noted: searching may still work.
+                error = failed
         raise error
 
 

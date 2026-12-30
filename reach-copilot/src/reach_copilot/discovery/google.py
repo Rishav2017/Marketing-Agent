@@ -12,7 +12,7 @@ from reach_copilot.providers.build import build_google_search
 from reach_copilot.providers.metered_search import GoogleSearch
 from reach_copilot.providers.uses import Use
 from reach_copilot.redis_client import build_redis
-from reach_copilot.research.search import build_research, has_tools
+from reach_copilot.research.search import ResearchSearch, build_research, has_tools
 from reach_copilot.settings import Settings
 from reach_copilot.tenancy import ORGANIZATION
 from reach_copilot.usage.connection import usage_session
@@ -41,6 +41,11 @@ def google_search() -> GoogleSearch:
 
 def research_is_set_up(session: Session) -> bool:
     return has_tools(Settings(), session)
+
+
+def research_reader(session: Session) -> ResearchSearch | None:
+    """What can fetch a thread's text for this session's organization, if anything can."""
+    return build_research(Settings(), session, session.info[ORGANIZATION])
 
 
 def research_search(session: Session) -> GoogleSearch | None:

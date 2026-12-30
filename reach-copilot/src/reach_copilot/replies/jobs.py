@@ -17,6 +17,7 @@ from reach_copilot.jobs.models import JobRun
 from reach_copilot.jobs.runs import Run, RunFailed
 from reach_copilot.notifications.kinds import DraftsReady, Kind
 from reach_copilot.notifications.notify import notify
+from reach_copilot.organizations.permissions import Permission
 from reach_copilot.providers.build import build_llm
 from reach_copilot.providers.calls import ProviderError
 from reach_copilot.providers.services import Service
@@ -83,12 +84,28 @@ def draft_changed() -> RunFailed:
 @tracked_job(max_retries=2, time_limit_seconds=PREPARE_SECONDS)
 def prepare_reply(session: Session, run: Run, project_id: str) -> None:
     """Research the thread, then write two drafts if the policy allows it."""
+    user_id = session.get_one(JobRun, run.id).started_by
+    research_and_write(session, run, project_id, asked_by=user_id)
+
+
+@tracked_job(max_retries=2, time_limit_seconds=PREPARE_SECONDS)
+def prepare_reply_unasked(session: Session, run: Run, project_id: str) -> None:
+    """The same for automatic.py. Its starter is responsible for it, but did not ask for it."""
+    research_and_write(session, run, project_id, asked_by=None)
+
+
+# While one of these works, nothing else may write for the thread.
+WRITING_JOBS = ("prepare_reply", "prepare_reply_unasked", "rewrite_draft")
+
+
+def research_and_write(
+    session: Session, run: Run, project_id: str, *, asked_by: uuid.UUID | None
+) -> None:
     project = session.get(ReplyProject, uuid.UUID(project_id))
     if project is None:
         raise RunFailed("not_found", "This reply no longer exists.")
     run.result_id = project.id
     numbers = newest_numbers(session, project.id)
-    user_id = session.get_one(JobRun, run.id).started_by
 
     findings = do_research(session, run, project)
     desk = read_desk(session, project)
@@ -106,7 +123,7 @@ def prepare_reply(session: Session, run: Run, project_id: str) -> None:
     if newest_numbers(session, project.id) != numbers:
         raise draft_changed()
     revisions = [
-        save_written(session, project, desk, kind, written, Change.DRAFTED, user_id, result.model)
+        save_written(session, project, desk, kind, written, Change.DRAFTED, asked_by, result.model)
         for kind, written in ((DraftKind.ANSWER, answer), (DraftKind.COMPARISON, comparison))
     ]
     llm = metered_llm(session, build_llm(Settings()))
@@ -115,15 +132,15 @@ def prepare_reply(session: Session, run: Run, project_id: str) -> None:
         session.commit()
         verify_revision(session, llm, revision_id)
     run.report("verifying", len(revisions), len(revisions))
-    if user_id:
-        # Saved together with the run's success, so a finished run tells its person exactly once.
-        notify(
-            session,
-            Kind.DRAFTS_READY,
-            {user_id},
-            DraftsReady(thread_id=desk.thread_id, community=desk.community),
-            dedupe_key=str(run.id),
-        )
+    # Saved together with the run's success, so a finished run tells its person exactly once.
+    # Nobody asked for automatic drafts, so everyone who can work on them hears of those.
+    notify(
+        session,
+        Kind.DRAFTS_READY,
+        {asked_by} if asked_by else Permission.EDIT_DRAFTS,
+        DraftsReady(thread_id=desk.thread_id, community=desk.community),
+        dedupe_key=str(run.id),
+    )
 
 
 def do_research(session: Session, run: Run, project: ReplyProject) -> Findings:

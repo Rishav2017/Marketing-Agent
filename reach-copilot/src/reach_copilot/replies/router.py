@@ -35,7 +35,7 @@ from reach_copilot.replies.checks import (
     check_reply,
     find_experience_slots,
 )
-from reach_copilot.replies.jobs import check_revision, prepare_reply, rewrite_draft
+from reach_copilot.replies.jobs import WRITING_JOBS, check_revision, prepare_reply, rewrite_draft
 from reach_copilot.replies.models import (
     Change,
     DraftKind,
@@ -466,7 +466,7 @@ def refuse_while_writing(session: Session, project: ReplyProject) -> None:
     writing = session.scalar(
         select(JobRun.id).where(
             JobRun.id.in_([run_id for run_id in run_ids if run_id]),
-            JobRun.kind.in_([prepare_reply.name, rewrite_draft.name]),
+            JobRun.kind.in_(WRITING_JOBS),
             JobRun.status.in_(UNFINISHED),
             JobRun.deadline_at > func.clock_timestamp(),
         )

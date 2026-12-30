@@ -7,7 +7,7 @@ Dialog's needs its own shape, because it hides the search behind one general too
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -17,6 +17,7 @@ from reach_copilot.platforms import get_adapter
 from reach_copilot.platforms.base import LinkProblem, Platform
 from reach_copilot.providers.search import Freshness, SearchResult
 from reach_copilot.research.mcp import Tool
+from reach_copilot.threads.text_intake import MAX_COMMENTS_LENGTH, MAX_POST_LENGTH
 
 # Dialog's: https://github.com/dialog-tools/reddit-research-mcp
 DIALOG_TOOL = "execute_operation"
@@ -45,10 +46,24 @@ SNIPPETS = ("selftext", "snippet", "description", "text", "content", "body", "su
 DATES = ("created_utc", "created_at", "published_at", "publisheddate", "published_date", "date")
 MAX_SNIPPET = 300  # As long as a search engine's.
 MAX_DEPTH = 12
+MAX_COMMENTS = 50
+# What is left of a post or comment that was taken away.
+GONE = ("[deleted]", "[removed]")
 
 LINK_IN_TEXT = re.compile(r"https?://(?:[a-z]+\.)?reddit\.com/r/[^\s)\]>\"']+", re.IGNORECASE)
 MARKDOWN_TITLE = re.compile(r"\[([^\]]+)\]\($")
 TITLE_LINE = re.compile(r"^\W*title\W+(.+)$", re.IGNORECASE | re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class FoundText:
+    """A thread as a person would paste it, with a byline before each comment.
+
+    Only `save_text` may use it: that removes the names, which we must not keep.
+    """
+
+    post: str = field(repr=False)
+    comments: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -92,6 +107,47 @@ class SearchCall:
             place = f"r/{community}" if community else "any subreddit"
             found[self.goal] = f"Reddit threads in {place} where people discuss: {terms}"
         return found
+
+
+def thread_arguments(tool: str, external_id: str) -> dict[str, Any] | None:
+    """How to ask for a thread's text. None if we do not know how with this tool."""
+    if tool != DIALOG_TOOL:
+        return None
+    parameters = {
+        "submission_id": external_id,
+        "comment_limit": MAX_COMMENTS,
+        "comment_sort": "top",
+    }
+    return {"operation_id": "fetch_comments", "parameters": parameters}
+
+
+def read_text(answer: list[Any], external_id: str) -> FoundText | None:
+    """None if the post is gone, has no text of its own, or another thread was sent."""
+    for part in answer:
+        data = part.get("data", part) if isinstance(part, dict) else {}
+        post = data.get("submission") if isinstance(data, dict) else None
+        if not isinstance(post, dict) or post.get("id") != external_id:
+            continue
+        text = post.get("selftext")
+        if not isinstance(text, str) or not text.strip() or text.strip() in GONE:
+            return None
+        comments = "\n\n".join(comment_texts(data.get("comments")))
+        return FoundText(text[:MAX_POST_LENGTH], comments[:MAX_COMMENTS_LENGTH])
+    return None
+
+
+def comment_texts(comments: Any, depth: int = 0) -> Iterator[str]:
+    if not isinstance(comments, list) or depth > MAX_DEPTH:
+        return
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        body, author = comment.get("body"), comment.get("author")
+        if isinstance(body, str) and body.strip() and body.strip() not in GONE:
+            # The form of Reddit's own pages, so that cleaning it finds the name everywhere.
+            known = isinstance(author, str) and re.fullmatch(r"[\w-]{3,20}", author)
+            yield f"{author} \u2022 1h ago\n{body}" if known else body
+        yield from comment_texts(comment.get("replies"), depth + 1)
 
 
 def read_query(query: str) -> tuple[str, str]:

@@ -7,17 +7,26 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
+from reach_copilot.discovery.models import DiscoverySettings
 from reach_copilot.jobs.job import JobContext
 from reach_copilot.jobs.models import JobRun
 from reach_copilot.knowledge.models import KnowledgeChunk, KnowledgeSource, KnowledgeVersion
-from reach_copilot.models import Organization, Poster, Role
+from reach_copilot.models import Organization, OrganizationMember, Poster, Role
 from reach_copilot.notifications.models import Notification
 from reach_copilot.policies.models import PolicyVersion, SavedProposal
 from reach_copilot.profile.models import Product
+from reach_copilot.providers.calls import ProviderError
 from reach_copilot.providers.fakes import FakeEmbeddings
 from reach_copilot.providers.llm import LLM, LLMError, LLMReply, TokenUsage
+from reach_copilot.replies import automatic as automatic_drafts
 from reach_copilot.replies.checks import EXPERIENCE_SLOT, count_words
-from reach_copilot.replies.jobs import check_revision, prepare_reply, rewrite_draft
+from reach_copilot.replies.jobs import (
+    WRITING_JOBS,
+    check_revision,
+    prepare_reply,
+    prepare_reply_unasked,
+    rewrite_draft,
+)
 from reach_copilot.replies.judge import Judgement
 from reach_copilot.replies.models import (
     ReplyPassage,
@@ -28,6 +37,8 @@ from reach_copilot.replies.models import (
 )
 from reach_copilot.replies.research import ResearchAnswer
 from reach_copilot.replies.writing import DRAFTING_PROMPT_VERSION, OneDraft, TwoDrafts
+from reach_copilot.research.matching import FoundText
+from reach_copilot.settings import Settings
 from reach_copilot.threads.models import Thread, ThreadContent
 from reach_copilot.usage.models import UsageRecord
 
@@ -164,7 +175,7 @@ def first(organizations):
 
 @pytest.fixture
 def add_policy(session):
-    def add(organization, *, outcome="mention_allowed", ai_content="allowed", **changes):
+    def add(organization, *, outcome="mention_allowed", ai_content="allowed", by=None, **changes):
         def says(value, *quotes):
             return {"value": value, "quotes": list(quotes)}
 
@@ -204,7 +215,7 @@ def add_policy(session):
                 rules_text=rules,
                 notes={},
                 last_reviewed_at=datetime.now(UTC),
-                confirmed_by_user_id=uuid.uuid4(),
+                confirmed_by_user_id=by or uuid.uuid4(),
             )
         )
         session.commit()
@@ -1000,3 +1011,171 @@ def test_a_row_cannot_point_into_another_organization(prepared, organizations, s
 def test_word_counts_are_within_the_limits(prepared):
     for one in prepared.drafts().values():
         assert 80 <= count_words(one["revision"]["text"]) <= 250
+
+
+# Automatic drafts
+
+
+class Reader:
+    """A research tool that can read whole threads."""
+
+    def __init__(self):
+        self.asked = []
+        self.found = FoundText(POST, "some_person \u2022 1h ago\nWe left Deskly last year.")
+
+    def read_thread(self, external_id):
+        self.asked.append(external_id)
+        if isinstance(self.found, Exception):
+            raise self.found
+        return self.found
+
+
+@pytest.fixture
+def automatic(monkeypatch, app, engine, session, owner, ai, first, add_fact):
+    """Runs the scheduled job, and then the drafting it started."""
+    add_fact(first)
+    context = JobContext(engine, app.state.broker)
+
+    def run(per_day=5):
+        settings = Settings(automatic_drafts_per_day=per_day)
+        monkeypatch.setattr(automatic_drafts, "Settings", lambda: settings)
+        automatic_drafts.draft_best_threads.run(context, "now")
+        started = session.scalars(
+            select(JobRun).where(
+                JobRun.kind == prepare_reply_unasked.name, JobRun.status == "queued"
+            )
+        ).all()
+        for job in started:
+            project = session.scalar(select(ReplyProject.id).where(ReplyProject.run_id == job.id))
+            prepare_reply_unasked.run(context, str(job.organization_id), str(job.id), str(project))
+        session.expire_all()
+        return len(started)
+
+    run.reader = Reader()
+    monkeypatch.setattr(automatic_drafts, "research_reader", lambda session: run.reader)
+    return run
+
+
+@pytest.fixture
+def add_found(session, add_thread):
+    def add(organization, score=80, **changes):
+        thread_id = add_thread(organization, post=None)
+        thread = session.get_one(Thread, thread_id)
+        thread.score_total, thread.is_opportunity = score, True
+        for name, value in changes.items():
+            setattr(thread, name, value)
+        session.commit()
+        return thread_id
+
+    return add
+
+
+def test_the_best_threads_get_drafts_by_themselves(
+    automatic, add_policy, add_found, first, owner, session
+):
+    add_policy(first, by=owner.user_id)
+    worse, best = add_found(first, 60), add_found(first, 90)
+    assert automatic(per_day=1) == 1
+    reply = owner.get(f"/api/v1/organizations/{first.id}/threads/{best}/reply").json()
+    assert len(reply["drafts"]) == 2
+    assert reply["poster"]["name"] == "Mira"
+    text = session.scalar(select(ThreadContent).where(ThreadContent.thread_id == best))
+    assert text.post == POST
+    assert "some_person" not in text.comments
+    assert {draft["revision"]["created_by_email"] for draft in reply["drafts"]} == {None}
+    assert [told["kind"] for told in told_all(owner, first)] == ["drafts_ready"]
+    # Nothing is submitted, approved or posted.
+    workflow = owner.get(f"/api/v1/organizations/{first.id}/threads/{best}/reply/workflow").json()
+    assert workflow["current"] is None
+
+    assert automatic(per_day=1) == 0  # The day's limit.
+    assert automatic(per_day=2) == 1
+    assert automatic(per_day=9) == 0  # Each thread once.
+    assert len(automatic.reader.asked) == 2
+    assert session.scalar(select(ThreadContent.id).where(ThreadContent.thread_id == worse))
+
+
+def told_all(client, organization):
+    return client.get(f"/api/v1/organizations/{organization.id}/notifications").json()["items"]
+
+
+def test_automatic_drafts_are_off_unless_switched_on(
+    automatic, add_policy, add_found, first, owner
+):
+    add_policy(first, by=owner.user_id)
+    add_found(first)
+    assert Settings.model_fields["automatic_drafts_per_day"].default == 0
+    assert automatic(per_day=0) == 0
+    assert automatic.reader.asked == []
+
+
+@pytest.mark.parametrize(
+    ("thread", "policy"),
+    [
+        ({}, None),
+        ({}, {"ai_content": "banned"}),
+        ({}, {"outcome": "skip"}),
+        ({"score": 49}, {}),
+        ({"status": "dismissed"}, {}),
+        ({"posted_at": datetime.now(UTC) - timedelta(days=8)}, {}),
+        ({"community": "elsewhere"}, {}),
+    ],
+)
+def test_no_text_is_fetched_for_a_thread_that_gets_no_draft(
+    automatic, add_policy, add_found, first, owner, session, thread, policy
+):
+    if policy is not None:
+        add_policy(first, by=owner.user_id, **policy)
+    add_found(first, **thread)
+    assert automatic() == 0
+    assert automatic.reader.asked == []
+    assert session.scalars(select(ReplyProject)).all() == []
+
+
+def test_a_thread_without_text_is_asked_for_once(automatic, add_policy, add_found, first, owner):
+    add_policy(first, by=owner.user_id)
+    add_found(first)
+    automatic.reader.found = None
+    assert automatic() == automatic() == 0
+    assert len(automatic.reader.asked) == 1
+
+
+def test_a_tool_that_is_down_is_asked_again_later(automatic, add_policy, add_found, first, owner):
+    add_policy(first, by=owner.user_id)
+    add_found(first)
+    working = automatic.reader.found
+    automatic.reader.found = ProviderError("research", "down")
+    assert automatic() == 0
+    automatic.reader.found = working
+    assert automatic() == 1
+
+
+def test_paused_discovery_stops_automatic_drafts(
+    automatic, add_policy, add_found, first, owner, session
+):
+    add_policy(first, by=owner.user_id)
+    add_found(first)
+    session.add(DiscoverySettings(organization_id=first.id, paused=True))
+    session.commit()
+    assert automatic() == 0
+
+
+@pytest.mark.parametrize("roles", [["analyst"], None])
+def test_automatic_drafts_need_the_person_who_confirmed_the_policy(
+    automatic, add_policy, add_found, client_for, first, session, roles
+):
+    admin = client_for(first, Role.ADMIN if roles is None else Role.OWNER)
+    add_policy(first, by=uuid.uuid4() if roles is None else admin.user_id)
+    if roles:
+        own = OrganizationMember.user_id == admin.user_id
+        session.execute(update(OrganizationMember).where(own).values(roles=roles))
+        session.commit()
+    add_found(first)
+    assert automatic() == 0
+    assert automatic.reader.asked == []
+
+
+def test_every_job_that_writes_is_known():
+    assert set(WRITING_JOBS) == {
+        job.name for job in (prepare_reply, prepare_reply_unasked, rewrite_draft)
+    }

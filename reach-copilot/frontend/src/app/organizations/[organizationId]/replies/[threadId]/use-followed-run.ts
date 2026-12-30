@@ -8,6 +8,7 @@ const RECENT_MS = 60_000;
 
 const DONE: Record<string, string> = {
   prepare_reply: "The preparation is done",
+  prepare_reply_unasked: "The preparation is done",
   rewrite_draft: "The draft was rewritten and checked",
   check_revision: "The check is done",
 };

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { REDDIT_SCAN_SUBJECT, spentSoFar } from "@/src/budget";
 import { parseSubreddit, parseThreadLink } from "@/src/reddit/links";
 import { listOf, loadProfile, RedditProfile, saveProfile } from "@/src/reddit/profile";
-import { beginScan, countThreads, finishScan, MAX_SCORED, runSearch, scoreNext } from "@/src/reddit/run";
+import { beginScan, countThreads, finishScan, markScanFailed, MAX_SCORED, runSearch, scoreNext, stopScan } from "@/src/reddit/run";
 import { scoreThread, ThreadAssessment, type IntentType } from "@/src/reddit/scoring";
 import { buildSearches, communityQueries, MAX_SEARCHES, searchQueries } from "@/src/reddit/searches";
 import { setThreadStatus } from "@/src/reddit/status";
@@ -289,6 +289,27 @@ describe("a scan", () => {
     expect(result).toMatchObject({ threads: 9, scored: 3, notRated: 6 });
     const [scan] = await t.q<{ status: string; stopped_early: string }>(`select status, stopped_early from reddit_scans where id = $1`, [t.scanId]);
     expect(scan).toEqual({ status: "completed", stopped_early: "budget_exceeded" });
+  });
+
+  it("a person can stop a scan: it stays stopped and keeps the scores of what it had rated", async () => {
+    const t = await setup({ limits: { maxCostUsd: 0.025 } }); // rates 3 of the 9 threads, then the budget stops it
+    await t.search();
+    await t.scoreAll();
+    expect(await stopScan(t.ctx, NOW)).toEqual({ workflowRunId: null });
+    const [scan] = await t.q<{ status: string; threads_found: number; threads_scored: number }>(
+      `select status, threads_found, threads_scored from reddit_scans where id = $1`,
+      [t.scanId],
+    );
+    expect(scan).toEqual({ status: "stopped", threads_found: 9, threads_scored: 3 });
+    const [{ n }] = await t.q<{ n: number }>(`select count(*)::int as n from reddit_threads where score is not null`);
+    expect(n).toBe(3);
+
+    // A step that was already on its way cannot move the scan on, and stopping twice does nothing.
+    await finishScan(t.ctx, null, NOW);
+    await markScanFailed(t.ctx, "late failure");
+    expect(await stopScan(t.ctx, NOW)).toBeNull();
+    const [after] = await t.q<{ status: string; error: string | null }>(`select status, error from reddit_scans where id = $1`, [t.scanId]);
+    expect(after).toEqual({ status: "stopped", error: null });
   });
 
   it("does not ask the model again about a thread it already rated", async () => {

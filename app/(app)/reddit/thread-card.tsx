@@ -1,4 +1,5 @@
 import { setRedditThreadStatus } from "@/app/actions";
+import { withoutCommunity } from "@/src/reddit/text";
 import { ago } from "@/app/ui";
 import type { DimensionScore } from "@/src/reddit/scoring";
 import type { ThreadStatus } from "@/src/reddit/status";
@@ -98,7 +99,7 @@ export function ThreadCard({ thread: t, back = "/reddit" }: { thread: ThreadRow;
       </div>
       <div className="thread-body">
         <a className="thread-title" href={t.url} target="_blank" rel="noreferrer noopener">
-          {t.title}
+          {withoutCommunity(t.title)}
         </a>
         <div className="chips">
           {t.status === "saved" && <span className="chip status saved">Saved</span>}

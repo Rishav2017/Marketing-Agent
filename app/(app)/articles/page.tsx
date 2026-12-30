@@ -3,6 +3,7 @@ import { ago, PageHeader, StatusPill } from "@/app/ui";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 
+export const metadata = { title: "Articles" };
 export const dynamic = "force-dynamic";
 
 type RunRow = { id: string; topic: string; keyword: string; status: string; created_at: Date };

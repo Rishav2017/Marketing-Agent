@@ -9,6 +9,7 @@ import { saveRedditProfile, startRedditScan } from "@/app/actions";
 import { ago, PageHeader, Stat, StatusPill } from "@/app/ui";
 import { FAIR, STRONG, THREAD_COLUMNS, ThreadCard, type ThreadRow } from "./thread-card";
 
+export const metadata = { title: "Reddit threads" };
 export const dynamic = "force-dynamic";
 
 type Scan = { id: string; kind: string; status: string; threads_found: number; strong: number; fair: number; created_at: Date };
@@ -39,7 +40,8 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
   const { profile, scans, best, totals, decided } = await getDeps().db.withOrg(orgId, async (tx) => ({
     profile: await loadProfile(tx),
     scans: await tx.query<Scan>(
-      `select s.id, s.kind, s.status, s.threads_found, s.created_at,
+      // Counted from the threads themselves, so a scan that stopped part-way still adds up.
+      `select s.id, s.kind, s.status, count(distinct t.id)::int as threads_found, s.created_at,
               count(distinct t.id) filter (where t.is_opportunity and t.score >= $1)::int as strong,
               count(distinct t.id) filter (where t.is_opportunity and t.score >= $2 and t.score < $1)::int as fair
          from reddit_scans s

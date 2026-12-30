@@ -5,6 +5,7 @@ import { DEFAULT_ADDRESS, loadConnection } from "@/src/research/connection";
 import { removeResearchTool, saveResearchTool, signInToResearchTool, testResearchTool } from "@/app/actions";
 import { ago, PageHeader, StatusPill } from "@/app/ui";
 
+export const metadata = { title: "Research tool" };
 export const dynamic = "force-dynamic";
 
 const ERRORS: Record<string, string> = {
@@ -34,7 +35,7 @@ export default async function ResearchToolPage({
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Settings" }, { label: "Research tool" }]}
+        crumbs={[{ label: "Context", href: "/context" }, { label: "Research tool" }]}
         title="Research tool"
         sub="One connection, used by every organisation's new-thread Reddit scans. Only Markie admins see this page."
       />

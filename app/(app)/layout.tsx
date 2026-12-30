@@ -50,7 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Icon name="folder" /> Context
           </NavLink>
           <NavLink href="/library">
-            <Icon name="folder" /> Library
+            <Icon name="book" /> Library
           </NavLink>
           <span className="nav-item locked" title="Coming soon">
             <Icon name="calendar" /> Calendar <Icon name="lock" size={14} />

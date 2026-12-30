@@ -11,6 +11,7 @@ const PATHS = {
   check: "M20 6 9 17l-5-5",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  book: "M4 19.5V5a2 2 0 0 1 2-2h14v15H6.500a2.500 2.500 0 0 0 0 5H20M8 7h8M8 11h6",
   calendar: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
   clock: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7v5l3 2",
   lock: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z",
@@ -106,4 +107,15 @@ export function ago(date: Date | string) {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+/** Shown when someone is about to start an article that is already being written. */
+export function DuplicateArticleWarning({ runId }: { runId: string }) {
+  return (
+    <p className="card warn">
+      An article on this topic is already in progress. <Link href={`/runs/${runId}`}>Open it</Link>, or press “Start
+      anyway” to write a second one.
+      <input type="hidden" name="confirm" value="yes" />
+    </p>
+  );
 }

@@ -5,8 +5,9 @@ import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 import { loadFindingForArticle, suggestArticle } from "@/src/handoffs/audit-to-article";
 import { startArticleFromFinding } from "@/app/actions";
-import { PageHeader } from "@/app/ui";
+import { DuplicateArticleWarning, PageHeader } from "@/app/ui";
 
+export const metadata = { title: "New article" };
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -15,9 +16,10 @@ const UUID = /^[0-9a-f-]{36}$/i;
 export default async function NewArticleFromFinding({
   searchParams,
 }: {
-  searchParams: Promise<{ finding?: string; error?: string }>;
+  searchParams: Promise<{ finding?: string; error?: string; duplicate?: string; topic?: string; keyword?: string; competitors?: string }>;
 }) {
-  const { finding: findingId, error } = await searchParams;
+  const { finding: findingId, error, duplicate, topic, keyword, competitors } = await searchParams;
+  const again = duplicate && UUID.test(duplicate) ? duplicate : null;
   if (!findingId || !UUID.test(findingId)) notFound();
   const { orgId } = await requireSession();
 
@@ -63,20 +65,21 @@ export default async function NewArticleFromFinding({
         </p>
         {error && <p className="error">Check the topic, keyword and competitor URLs (at most 3).</p>}
         <form action={startArticleFromFinding.bind(null, findingId)} className="stack">
+          {again && <DuplicateArticleWarning runId={again} />}
           <label>
             Topic
-            <input name="topic" required minLength={3} maxLength={200} defaultValue={suggestion.topic} />
+            <input name="topic" required minLength={3} maxLength={200} defaultValue={again ? topic : suggestion.topic} />
           </label>
           <label>
             Target keyword
-            <input name="keyword" required minLength={2} maxLength={100} defaultValue={suggestion.keyword} />
+            <input name="keyword" required minLength={2} maxLength={100} defaultValue={again ? keyword : suggestion.keyword} />
           </label>
           <label>
             Competitor URLs <span className="muted">(optional, up to 3)</span>
-            <textarea name="competitors" rows={2} placeholder="One per line" />
+            <textarea name="competitors" rows={2} placeholder="One per line" defaultValue={again ? competitors : undefined} />
           </label>
           <div className="inline-form">
-            <button type="submit">Start article</button>
+            <button type="submit">{again ? "Start anyway" : "Start article"}</button>
             <Link className="button secondary" href={`/audits/${finding.auditId}`}>
               Cancel
             </Link>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { articleInProgress } from "@/src/article-duplicates";
 import { loadBoard, refreshBoard } from "@/src/brain/board";
 import { approveProposal, dismissProposal, listProposals, MAX_DEPTH, MAX_OPEN_PER_RULE, runBrain } from "@/src/brain/proposals";
-import { keywordOf, RULES } from "@/src/brain/rules";
+import { isUtilityPage, keywordOf, RULES } from "@/src/brain/rules";
 import { redditThreads } from "@/src/capabilities/reddit-threads";
 import { seoArticle } from "@/src/capabilities/seo-article";
 import { seoAudit } from "@/src/capabilities/seo-audit";
@@ -191,6 +192,34 @@ describe("rules", () => {
       ["topic", true],
       ["keyword", true],
     ]);
+  });
+
+  it("does not propose an article for a page that is short on purpose", () => {
+    for (const [url, title] of [
+      ["https://rapidnative.com/contact", "Contact Us"],
+      ["https://rapidnative.com/contact-us/", ""],
+      ["https://rapidnative.com/report-a-bug", "Report a Bug"],
+      ["https://rapidnative.com/legal/privacy-policy", "Privacy"],
+      ["https://rapidnative.com/login", "Welcome back"],
+      ["https://rapidnative.com/help/x", "Terms of Service"],
+    ]) {
+      expect(isUtilityPage(url, title), url).toBe(true);
+    }
+    for (const [url, title] of [
+      [PAGE, "Figma to Code Converter"],
+      ["https://rapidnative.com/blog/contact-forms-in-react-native", "Contact forms in React Native"],
+      ["https://rapidnative.com/", "RapidNative"],
+    ]) {
+      expect(isUtilityPage(url, title), url).toBe(false);
+    }
+    const finding = (url: string, topic: string) => ({
+      capability: "seo-audit", kind: "audit_finding", key: `thin-content:${url}`, entityId: "a", subject: url, summary: "", score: null,
+      data: { auditId: "a", issueCode: "thin-content", url, topic, keyword: topic.toLowerCase() }, at: NOW, depth: 0,
+    });
+    const rule = RULES.find((r) => r.id === "thin-page-article")!;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const drafts = rule.propose([finding("https://rapidnative.com/contact", "Contact Us"), finding(PAGE, "Figma to Code Converter")] as any, CTX);
+    expect(drafts.map((d) => d.input.topic)).toEqual(["Figma to Code Converter"]);
   });
 
   it("a strong thread proposes an article; a fair one does not", async () => {
@@ -414,5 +443,27 @@ describe("chains", () => {
     // The same thread found by a scan a person started would propose.
     await seedThread(db, "human1", 88, "A question a person's scan found", undefined, "best other thing reddit");
     expect((await pass(db, list)).map((p) => p.rule)).toEqual(["reddit-question-article"]);
+  });
+});
+
+describe("duplicate articles", () => {
+  it("finds an article on the same topic that is still in progress, ignoring case and spacing", async () => {
+    const { db } = await createTestDb();
+    const add = (orgId: string, topic: string, status: string) =>
+      db.withOrg(orgId, (tx) =>
+        tx.query(`insert into runs (org_id, topic, keyword, competitors, status) values ($1, $2, 'k', '[]'::jsonb, $3)`, [orgId, topic, status]),
+      );
+    await add(ORG, "Best AI mobile app builders compared", "awaiting_approval");
+    await add(ORG, "An old one", "published");
+    await add(ORG, "A rejected one", "rejected");
+    await add(OTHER_ORG, "Someone else's topic", "drafting");
+    const find = (topic: string) => db.withOrg(ORG, (tx) => articleInProgress(tx, topic));
+
+    expect(await find("  best ai mobile  app builders COMPARED ")).toMatchObject({ status: "awaiting_approval" });
+    expect(await find("An old one")).toBeNull();
+    expect(await find("A rejected one")).toBeNull();
+    expect(await find("Someone else's topic")).toBeNull();
+    expect(await find("Best AI mobile app builders")).toBeNull();
+    expect(await find("   ")).toBeNull();
   });
 });

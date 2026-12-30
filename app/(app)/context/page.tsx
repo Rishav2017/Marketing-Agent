@@ -7,6 +7,7 @@ import { googleSettings } from "@/src/google/settings";
 import { loadProfile } from "@/src/reddit/profile";
 import { isAdminEmail } from "@/src/research/admin";
 
+export const metadata = { title: "Context" };
 export const dynamic = "force-dynamic";
 
 export default async function ContextPage() {

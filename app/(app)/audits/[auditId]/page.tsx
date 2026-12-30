@@ -9,6 +9,7 @@ import { stopAudit } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { PageHeader, Stat, StatusPill } from "@/app/ui";
 
+export const metadata = { title: "Site audit" };
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f-]{36}$/i;

@@ -1,19 +1,23 @@
 import Link from "next/link";
 import { startAudit, startRun } from "@/app/actions";
-import { ago, Icon, PageHeader, Stat, StatusPill, statusTone } from "@/app/ui";
+import { ago, DuplicateArticleWarning, Icon, PageHeader, Stat, StatusPill, statusTone } from "@/app/ui";
 import { issue } from "@/src/audit/issues";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 import { getConnection } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 
+const UUID = /^[0-9a-f-]{36}$/i;
+
+export const metadata = { title: "Analytics" };
 export const dynamic = "force-dynamic";
 
 type Activity = { kind: "article" | "audit"; id: string; title: string; detail: string; status: string; at: Date };
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ error?: string; duplicate?: string; topic?: string; keyword?: string; competitors?: string }> }) {
   const { orgId } = await requireSession();
-  const { error } = await searchParams;
+  const { error, duplicate, topic, keyword, competitors } = await searchParams;
+  const again = duplicate && UUID.test(duplicate) ? duplicate : null;
   const { db } = getDeps();
 
   const d = await db.withOrg(orgId, async (tx) => {
@@ -176,19 +180,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <p className="muted small">The agent researches, drafts and checks it, then asks for your approval.</p>
             {error && <p className="error">Check the topic, keyword and competitor URLs (at most 3).</p>}
             <form action={startRun} className="stack">
+              {again && <DuplicateArticleWarning runId={again} />}
               <label>
                 Topic
-                <input name="topic" required minLength={3} maxLength={200} placeholder="How to write a content brief" />
+                <input name="topic" required minLength={3} maxLength={200} placeholder="How to write a content brief" defaultValue={again ? topic : undefined} />
               </label>
               <label>
                 Target keyword
-                <input name="keyword" required minLength={2} maxLength={100} placeholder="content brief" />
+                <input name="keyword" required minLength={2} maxLength={100} placeholder="content brief" defaultValue={again ? keyword : undefined} />
               </label>
               <label>
                 Competitor URLs <span className="muted">(optional, up to 3)</span>
-                <textarea name="competitors" rows={2} placeholder="One per line" />
+                <textarea name="competitors" rows={2} placeholder="One per line" defaultValue={again ? competitors : undefined} />
               </label>
-              <button type="submit">Start article</button>
+              <button type="submit">{again ? "Start anyway" : "Start article"}</button>
             </form>
           </section>
 

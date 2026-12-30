@@ -27,3 +27,8 @@ export function tidy(text: string, max: number): string {
       .trim(),
   ).slice(0, max);
 }
+
+/** Google adds the community to a thread's title: "Best AI tool : r/reactnative". For display, where the community has its own chip. */
+export function withoutCommunity(title: string): string {
+  return title.replace(/\s*[:|-]\s*r\/\w+\s*$/i, "").trim() || title;
+}

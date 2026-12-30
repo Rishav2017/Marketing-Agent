@@ -9,6 +9,7 @@ import { getConnection } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadProfile } from "@/src/reddit/profile";
 
+export const metadata = { title: "Home" };
 export const dynamic = "force-dynamic";
 
 type Item = {

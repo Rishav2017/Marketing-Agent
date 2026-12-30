@@ -4,6 +4,7 @@ import { getDeps } from "@/src/deps";
 import { startAudit } from "@/app/actions";
 import { ago, PageHeader, StatusPill } from "@/app/ui";
 
+export const metadata = { title: "Site audits" };
 export const dynamic = "force-dynamic";
 
 type Row = { id: string; domain: string; status: string; health_score: number | null; pages_crawled: number; created_at: Date };

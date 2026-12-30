@@ -8,10 +8,12 @@ import { requireSession, supabaseServer } from "@/src/auth";
 import { clearChat, sendMessage, type ChatResult } from "@/src/brain/chat";
 import { approveProposal, dismissProposal } from "@/src/brain/proposals";
 import { capabilities, getCapability } from "@/src/capabilities";
+import { articleInProgress } from "@/src/article-duplicates";
 import { getDeps } from "@/src/deps";
 import { approvalToken } from "@/src/nodes/approval";
 import { ApprovalDecision } from "@/src/schemas";
 import { stopAudit as stopAuditRun } from "@/src/audit/run";
+import { stopScan as stopScanRun } from "@/src/reddit/run";
 import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
@@ -115,8 +117,28 @@ const competitorsOf = (formData: FormData) =>
     .split(/[\s,]+/)
     .filter(Boolean);
 
+/**
+ * Where to send a person who is about to start an article that is already being
+ * written, or null to go ahead. They can start it anyway from the warning.
+ */
+async function duplicateWarning(orgId: string, formData: FormData, back: string): Promise<string | null> {
+  if (formData.get("confirm") === "yes") return null;
+  const topic = String(formData.get("topic") ?? "");
+  const existing = await getDeps().db.withOrg(orgId, (tx) => articleInProgress(tx, topic));
+  if (!existing) return null;
+  const p = new URLSearchParams({
+    duplicate: existing.id,
+    topic: topic.slice(0, 200),
+    keyword: String(formData.get("keyword") ?? "").slice(0, 100),
+    competitors: competitorsOf(formData).slice(0, 3).join("\n").slice(0, 1000),
+  });
+  return `${back}${back.includes("?") ? "&" : "?"}${p}`;
+}
+
 export async function startRun(formData: FormData) {
   const { orgId } = await requireSession();
+  const warn = await duplicateWarning(orgId, formData, "/analytics");
+  if (warn) redirect(`${warn}#new-article`);
   await startCapability(
     orgId,
     "seo-article",
@@ -136,6 +158,8 @@ export async function startArticleFromFinding(findingId: string, formData: FormD
     ? await getDeps().db.withOrg(orgId, (tx) => loadFindingForArticle(tx, findingId))
     : null;
   if (!finding) redirect("/audits?error=finding-not-found");
+  const warn = await duplicateWarning(orgId, formData, `/articles/new?finding=${findingId}`);
+  if (warn) redirect(warn);
   await startCapability(
     orgId,
     "seo-article",
@@ -206,6 +230,21 @@ export async function startRedditScan(formData: FormData) {
     if (refused) redirect(`/reddit?error=${refused}`);
     throw err;
   }
+}
+
+/** Stop a Reddit scan that is still working. Threads it already rated keep their scores. */
+export async function stopRedditScan(scanId: string) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(scanId)) redirect("/reddit?error=invalid-input");
+  // RLS limits this to the caller's own scans.
+  const stopped = await stopScanRun({ db: getDeps().db, orgId, scanId });
+  if (stopped?.workflowRunId) {
+    await getRun(stopped.workflowRunId)
+      .cancel()
+      .catch(() => {}); // already finished
+  }
+  revalidatePath(`/reddit/${scanId}`);
+  revalidatePath("/reddit");
 }
 
 export async function stopAudit(auditId: string) {

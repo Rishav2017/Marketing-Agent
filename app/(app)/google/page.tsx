@@ -8,6 +8,7 @@ import { googleSettings } from "@/src/google/settings";
 import { disconnectGoogle, linkSiteProperties } from "@/app/actions";
 import { PageHeader } from "@/app/ui";
 
+export const metadata = { title: "Google" };
 export const dynamic = "force-dynamic";
 
 const ERRORS: Record<string, string> = {
@@ -83,7 +84,7 @@ export default async function GooglePage({
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Settings" }, { label: "Google connection" }]}
+        crumbs={[{ label: "Context", href: "/context" }, { label: "Google connection" }]}
         title="Google connection"
         status={connection ? <span className="pill good">Connected</span> : <span className="pill wait">Not connected</span>}
         sub="Read-only access to Search Console and Analytics."

@@ -8,6 +8,7 @@ import { RULES } from "@/src/brain/rules";
 import { capabilities } from "@/src/capabilities";
 import { getDeps } from "@/src/deps";
 
+export const metadata = { title: "To Do" };
 export const dynamic = "force-dynamic";
 
 const ERRORS: Record<string, string> = {

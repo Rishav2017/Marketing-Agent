@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
+import { stopRedditScan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { ago, PageHeader, Stat, StatusPill } from "@/app/ui";
 import { FAIR, STRONG, THREAD_COLUMNS, ThreadCard, tierOf, type ThreadRow, type Tier } from "../thread-card";
 
+export const metadata = { title: "Reddit scan" };
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -91,7 +93,13 @@ export default async function RedditScanPage({
         title={fresh ? "New threads from the past week" : "Threads ranking on Google"}
         status={<StatusPill status={scan.status} />}
         sub={`Started ${ago(scan.created_at)} · ${scan.searches.length} searches · ${fresh ? "found by the research tool" : "found on Google"}`}
-      />
+      >
+        {working && (
+          <form action={stopRedditScan.bind(null, scanId)}>
+            <button className="secondary">Stop scan</button>
+          </form>
+        )}
+      </PageHeader>
 
       {query.error === "reply-link" && (
         <p className="card error">That link does not lead into this thread, so it was not saved. Paste the link to your own comment, or leave it empty.</p>
@@ -112,6 +120,14 @@ export default async function RedditScanPage({
         </section>
       )}
       {scan.status === "failed" && <p className="card error">This scan did not finish: {scan.error ?? "unknown error"}</p>}
+      {scan.status === "stopped" && (
+        <p className="card muted">
+          You stopped this scan before it finished.{" "}
+          {threads.length === 0
+            ? "It had not found any threads yet."
+            : `It had found ${threads.length} ${threads.length === 1 ? "thread" : "threads"} and rated ${rated}; those keep their scores.`}
+        </p>
+      )}
 
       {scan.status !== "failed" && threads.length > 0 && (
         <>

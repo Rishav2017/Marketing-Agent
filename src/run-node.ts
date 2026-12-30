@@ -67,7 +67,8 @@ export async function runNode(
 
   return traceNode(node.name, { [`markie.${subject.ledgerColumn}`]: runId, "markie.org_id": orgId }, async (setAttrs) => {
     const spent = await db.withOrg(orgId, async (tx) => {
-      await tx.query(`update ${subject.table} set status = $2, updated_at = now() where id = $1`, [
+      // A run a person stopped stays stopped, even if a step was already on its way.
+      await tx.query(`update ${subject.table} set status = $2, updated_at = now() where id = $1 and status <> 'stopped'`, [
         runId,
         node.runStatus,
       ]);

@@ -9,6 +9,7 @@ import { AutoRefresh } from "@/app/auto-refresh";
 import { Markdown } from "@/app/markdown";
 import { PageHeader, StatusPill } from "@/app/ui";
 
+export const metadata = { title: "Article" };
 export const dynamic = "force-dynamic";
 
 const WORKING = ["queued", "researching", "briefing", "drafting", "checking", "publishing"];

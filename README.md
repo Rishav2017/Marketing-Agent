@@ -145,6 +145,10 @@ with no Google position.
   servers. Read Dialog's terms, and Reddit's commercial API terms if you self-host, before customers
   use it.
 
+**Stopping a scan.** "Stop scan" on a running scan marks it `stopped` first, so a step already on
+its way cannot move it on, scores the threads it had already rated, then cancels the workflow
+(`stopScan` in `src/reddit/run.ts`).
+
 **Thread status.** A person marks a thread saved, replied or dismissed (`src/reddit/status.ts`); it
 starts as new. "Replied" means they replied on Reddit themselves: Markie posts nothing. A link to
 their comment can be kept if it leads into the same thread. A later scan that finds the thread again

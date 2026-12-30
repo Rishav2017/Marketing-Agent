@@ -2,15 +2,12 @@ import Link from "next/link";
 import { ago, PageHeader, StatusPill } from "@/app/ui";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
+import { withoutCommunity } from "@/src/reddit/text";
 
+export const metadata = { title: "Library" };
 export const dynamic = "force-dynamic";
 
 const LATEST = 6;
-
-/** Search results title a thread "Question : r/subreddit"; the subreddit already has its own chip. */
-function cleanTitle(title: string) {
-  return title.replace(/\s*[:|-]\s*r\/\w+\s*$/i, "").trim() || title;
-}
 
 export default async function LibraryPage() {
   const { orgId } = await requireSession();
@@ -106,7 +103,7 @@ export default async function LibraryPage() {
               {d.threads.map((t) => (
                 <li key={t.id}>
                   <a href={t.url} target="_blank" rel="noopener noreferrer nofollow">
-                    {cleanTitle(t.title)}
+                    {withoutCommunity(t.title)}
                   </a>
                   <div className="lib-meta">
                     <span className="chip sub">{t.subreddit ? `r/${t.subreddit}` : "Reddit"}</span>

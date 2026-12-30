@@ -60,6 +60,27 @@ export function keywordOf(query: string): string {
 /** Google adds the community to a thread's title: "Best AI tool : r/reactnative". */
 const threadTopic = (title: string) => title.replace(/\s*[:|-]\s*r\/\w+\s*$/i, "").trim().slice(0, 200);
 
+/**
+ * Pages that are short on purpose: contact, sign-in, legal, bug report and the like.
+ * Thin content there is not a gap an article would fill.
+ */
+const UTILITY_SEGMENT =
+  /^(contact(-?us)?|log-?in|log-?out|sign-?(in|up|out)|register|account|password|reset(-password)?|privacy(-policy)?|terms(-of-(service|use)|-and-conditions|-conditions)?|tos|legal|cookies?(-policy)?|refunds?(-policy)?|report-?a?-?bug|bug-?report|feedback|cart|checkout|search|unsubscribe|thank-?you|thanks|404|sitemap)$/i;
+const UTILITY_TITLE =
+  /^(contact( us)?|log ?in|sign ?(in|up)|register|privacy( policy)?|terms( of (service|use)| (and|&) conditions)?|legal|cookie policy|refund policy|report a bug|feedback|page not found|404)(\s*[|:·–—-].*)?$/i;
+
+export function isUtilityPage(url: string, title: string): boolean {
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    // Not a full address: treat it as a path.
+  }
+  const segments = path.split("/").filter(Boolean);
+  const last = (segments.at(-1) ?? "").replace(/\.[a-z0-9]+$/i, "");
+  return UTILITY_SEGMENT.test(last) || UTILITY_TITLE.test(title.trim());
+}
+
 const ARTICLE_FIELDS: Editable[] = [
   { name: "topic", label: "Topic" },
   { name: "keyword", label: "Target keyword" },
@@ -75,6 +96,7 @@ export const RULES: readonly Rule[] = [
       const covered = new Set(liveArticles(board).map((a) => `${text(a.data.sourceIssue)}:${text(a.data.sourceUrl)}`));
       return of(board, "audit_finding")
         .filter((f) => f.data.issueCode === "thin-content" && !covered.has(f.key))
+        .filter((f) => !isUtilityPage(text(f.data.url), text(f.data.topic)))
         .map((f) => ({
           key: f.key,
           title: "Write an article for a thin page",

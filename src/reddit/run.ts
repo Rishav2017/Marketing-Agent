@@ -47,7 +47,7 @@ const searchesOf = async (tx: Tx, scanId: string) => (await scanOf(tx, scanId)).
 export async function beginScan({ db, orgId, scanId }: Ctx): Promise<number> {
   return db.withOrg(orgId, async (tx) => {
     const searches = await searchesOf(tx, scanId);
-    await tx.query(`update reddit_scans set status = 'searching', updated_at = now() where id = $1`, [scanId]);
+    await tx.query(`update reddit_scans set status = 'searching', updated_at = now() where id = $1 and status <> 'stopped'`, [scanId]);
     return searches.length;
   });
 }
@@ -209,72 +209,102 @@ export async function scoreNext(ctx: Ctx): Promise<"more" | "done" | "failed" | 
 }
 
 /**
- * Computes every score in code from the stored ratings, then closes the scan.
+ * Computes the score of every thread this scan found, in code, from the stored ratings.
  * A thread's Google position is its best place in this scan's ordinary searches.
  */
+async function scoreRated(tx: Tx, scanId: string, now: Date) {
+  const threads = await tx.query<{
+    id: string;
+    assessment: unknown;
+    posted_at: Date | null;
+    google_position: number | null;
+    best: number | null;
+  }>(
+    `select t.id, t.assessment, t.posted_at, t.google_position, f.best
+       from reddit_threads t
+       join (select thread_id, min(position) as best from reddit_findings where scan_id = $1 group by thread_id) f
+         on f.thread_id = t.id`,
+    [scanId],
+  );
+
+  let scored = 0;
+  let opportunities = 0;
+  for (const t of threads) {
+    const position = t.best ?? t.google_position;
+    const parsed = ThreadAssessment.safeParse(t.assessment);
+    if (!parsed.success) {
+      await tx.query(`update reddit_threads set google_position = $2 where id = $1`, [t.id, position]);
+      continue;
+    }
+    const score = scoreThread(parsed.data, {
+      googlePosition: position,
+      postedAt: t.posted_at ? new Date(t.posted_at) : null,
+      now,
+    });
+    scored++;
+    if (score.isOpportunity) opportunities++;
+    await tx.query(
+      `update reddit_threads set google_position = $2, score = $3, is_opportunity = $4, intent_type = $5,
+              intent_level = $6, reason = $7, breakdown = $8::text::jsonb, rules_version = $9
+        where id = $1`,
+      [
+        t.id,
+        position,
+        score.total,
+        score.isOpportunity,
+        score.intentType,
+        score.intentLevel,
+        score.reason,
+        JSON.stringify(score.breakdown),
+        score.rulesVersion,
+      ],
+    );
+  }
+  return { threads: threads.length, scored, opportunities, notRated: threads.length - scored };
+}
+
+/** Scores what was rated, then closes the scan. A scan a person stopped stays stopped. */
 export async function finishScan({ db, orgId, scanId }: Ctx, stoppedEarly: string | null, now = new Date()) {
   return db.withOrg(orgId, async (tx) => {
-    const threads = await tx.query<{
-      id: string;
-      assessment: unknown;
-      posted_at: Date | null;
-      google_position: number | null;
-      best: number | null;
-    }>(
-      `select t.id, t.assessment, t.posted_at, t.google_position, f.best
-         from reddit_threads t
-         join (select thread_id, min(position) as best from reddit_findings where scan_id = $1 group by thread_id) f
-           on f.thread_id = t.id`,
-      [scanId],
-    );
-
-    let scored = 0;
-    let opportunities = 0;
-    for (const t of threads) {
-      const position = t.best ?? t.google_position;
-      const parsed = ThreadAssessment.safeParse(t.assessment);
-      if (!parsed.success) {
-        await tx.query(`update reddit_threads set google_position = $2 where id = $1`, [t.id, position]);
-        continue;
-      }
-      const score = scoreThread(parsed.data, {
-        googlePosition: position,
-        postedAt: t.posted_at ? new Date(t.posted_at) : null,
-        now,
-      });
-      scored++;
-      if (score.isOpportunity) opportunities++;
-      await tx.query(
-        `update reddit_threads set google_position = $2, score = $3, is_opportunity = $4, intent_type = $5,
-                intent_level = $6, reason = $7, breakdown = $8::text::jsonb, rules_version = $9
-          where id = $1`,
-        [
-          t.id,
-          position,
-          score.total,
-          score.isOpportunity,
-          score.intentType,
-          score.intentLevel,
-          score.reason,
-          JSON.stringify(score.breakdown),
-          score.rulesVersion,
-        ],
-      );
-    }
-
-    const notRated = threads.length - scored;
+    const result = await scoreRated(tx, scanId, now);
     await tx.query(
       `update reddit_scans set status = 'completed', threads_found = $2, threads_scored = $3, threads_not_rated = $4,
               stopped_early = $5, completed_at = now(), updated_at = now()
-        where id = $1`,
-      [scanId, threads.length, scored, notRated, stoppedEarly],
+        where id = $1 and status <> 'stopped'`,
+      [scanId, result.threads, result.scored, result.notRated, stoppedEarly],
     );
-    return { threads: threads.length, scored, opportunities, notRated };
+    return result;
+  });
+}
+
+/**
+ * Stop a scan that is still working. Marks it stopped first, so a step that is
+ * mid-flight cannot move it on, and scores the threads it had already rated so
+ * that work is not lost. Returns the workflow run to cancel, or null if the scan
+ * was not running.
+ */
+export async function stopScan(
+  { db, orgId, scanId }: Pick<Ctx, "db" | "orgId" | "scanId">,
+  now = new Date(),
+): Promise<{ workflowRunId: string | null } | null> {
+  return db.withOrg(orgId, async (tx) => {
+    const [scan] = await tx.query<{ workflow_run_id: string | null }>(
+      `update reddit_scans set status = 'stopped', updated_at = now()
+        where id = $1 and status in ('queued', 'searching', 'scoring') returning workflow_run_id`,
+      [scanId],
+    );
+    if (!scan) return null;
+    const result = await scoreRated(tx, scanId, now);
+    await tx.query(
+      `update reddit_scans set threads_found = $2, threads_scored = $3, threads_not_rated = $4, completed_at = now() where id = $1`,
+      [scanId, result.threads, result.scored, result.notRated],
+    );
+    return { workflowRunId: scan.workflow_run_id };
   });
 }
 
 export async function markScanFailed({ db, orgId, scanId }: Pick<Ctx, "db" | "orgId" | "scanId">, error: string) {
   await db.withOrg(orgId, (tx) =>
-    tx.query(`update reddit_scans set status = 'failed', error = $2, updated_at = now() where id = $1`, [scanId, error]),
+    tx.query(`update reddit_scans set status = 'failed', error = $2, updated_at = now() where id = $1 and status <> 'stopped'`, [scanId, error]),
   );
 }

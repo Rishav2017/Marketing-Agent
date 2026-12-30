@@ -21,7 +21,7 @@ export default async function LibraryPage() {
     ),
     threads: await tx.query<{ id: string; url: string; title: string; subreddit: string | null; score: number }>(
       `select id, url, title, subreddit, score from reddit_threads
-        where is_opportunity and score is not null order by score desc, last_seen_at desc limit $1`,
+        where is_opportunity and score is not null and status <> 'dismissed' order by score desc, last_seen_at desc limit $1`,
       [LATEST],
     ),
     counts: (

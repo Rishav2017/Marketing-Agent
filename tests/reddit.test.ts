@@ -5,7 +5,9 @@ import { listOf, loadProfile, RedditProfile, saveProfile } from "@/src/reddit/pr
 import { beginScan, countThreads, finishScan, MAX_SCORED, runSearch, scoreNext } from "@/src/reddit/run";
 import { scoreThread, ThreadAssessment, type IntentType } from "@/src/reddit/scoring";
 import { buildSearches, communityQueries, MAX_SEARCHES, searchQueries } from "@/src/reddit/searches";
+import { setThreadStatus } from "@/src/reddit/status";
 import { tidy, withoutUsernames } from "@/src/reddit/text";
+import { redditThreads } from "@/src/capabilities/reddit-threads";
 import { createStubThreadSearch } from "@/src/tools/thread-search";
 import { createTestDeps, ORG, OTHER_ORG } from "./helpers";
 
@@ -349,5 +351,96 @@ describe("a scan", () => {
       t.q(`insert into node_runs (org_id, node, status${cols}) values ($1, 'score', 'ok'${vals})`, [ORG]);
     await expect(insert("", "")).rejects.toThrow();
     await expect(insert(", scan_id", `, '${t.scanId}'`)).resolves.toBeDefined();
+  });
+});
+
+describe("thread status", () => {
+  type Row = { id: string; external_id: string; status: string; status_by: string | null; reply_url: string | null };
+  const rows = (t: Awaited<ReturnType<typeof setup>>) =>
+    t.q<Row>(`select id, external_id, status, status_by, reply_url from reddit_threads order by external_id`);
+  const set = (t: Awaited<ReturnType<typeof setup>>, id: string, status: Parameters<typeof setThreadStatus>[2], link = "", orgId = ORG) =>
+    t.db.withOrg(orgId, (tx) => setThreadStatus(tx, id, status, "me@example.com", link));
+
+  it("a thread starts as new, and a person can save, dismiss and reopen it", async () => {
+    const t = await setup();
+    await t.search();
+    const [thread] = await rows(t);
+    expect(thread).toMatchObject({ status: "new", status_by: null });
+
+    expect(await set(t, thread.id, "saved")).toBe("ok");
+    expect((await rows(t))[0]).toMatchObject({ status: "saved", status_by: "me@example.com" });
+    expect(await set(t, thread.id, "dismissed")).toBe("ok");
+    expect(await set(t, thread.id, "new")).toBe("ok");
+    expect((await rows(t))[0].status).toBe("new");
+  });
+
+  it("keeps a link to the reply only when it leads into the same thread", async () => {
+    const t = await setup();
+    await t.search();
+    const [thread, other] = await rows(t);
+    const own = `https://old.reddit.com/r/helpdesk/comments/${thread.external_id}/some_title/Kx9abc/?context=3`;
+
+    expect(await set(t, thread.id, "replied", own)).toBe("ok");
+    expect((await rows(t))[0]).toMatchObject({
+      status: "replied",
+      reply_url: `https://www.reddit.com/comments/${thread.external_id}/_/kx9abc/`,
+    });
+
+    // A link into another thread, or to another site, is refused and nothing changes.
+    for (const bad of [`https://www.reddit.com/r/x1/comments/${thread.external_id}/t/abc/`, "https://evil.example/comments/abc/", "javascript:alert(1)"]) {
+      expect(await set(t, other.id, "replied", bad)).toBe("reply-link");
+    }
+    expect((await rows(t))[1]).toMatchObject({ status: "new", reply_url: null });
+
+    // No link is fine, and leaving "replied" drops the link.
+    expect(await set(t, other.id, "replied")).toBe("ok");
+    expect(await set(t, thread.id, "new")).toBe("ok");
+    expect((await rows(t))[0].reply_url).toBeNull();
+  });
+
+  it("another organisation cannot change it", async () => {
+    const t = await setup();
+    await t.search();
+    const [thread] = await rows(t);
+    expect(await set(t, thread.id, "dismissed", "", OTHER_ORG)).toBe("not-found");
+    expect((await rows(t))[0].status).toBe("new");
+  });
+
+  it("a later scan that finds the thread again leaves the status alone", async () => {
+    const t = await setup();
+    await t.search();
+    const [thread] = await rows(t);
+    await set(t, thread.id, "replied");
+
+    const [second] = await t.q<{ id: string }>(`insert into reddit_scans (org_id, searches) values ($1, $2::text::jsonb) returning id`, [ORG, JSON.stringify(t.searches)]);
+    const ctx2 = { ...t.ctx, scanId: second.id };
+    const n = await beginScan(ctx2);
+    for (let i = 0; i < n; i++) await runSearch(ctx2, i);
+    expect((await rows(t))[0]).toMatchObject({ id: thread.id, status: "replied" });
+  });
+
+  it("a dismissed thread is not rated and is not reported to the brain", async () => {
+    const t = await setup();
+    await t.search();
+    const all = await rows(t);
+    await set(t, all[0].id, "dismissed");
+    await t.scoreAll();
+    // The rules turn ratings into scores when the scan finishes.
+    await finishScan(t.ctx, null, NOW);
+
+    const [dismissed] = await t.q<{ rated: boolean }>(`select (assessment is not null) as rated from reddit_threads where id = $1`, [all[0].id]);
+    expect(dismissed.rated).toBe(false);
+    expect(await t.q(`select 1 from reddit_threads where assessment is not null`)).toHaveLength(all.length - 1);
+
+    // Dismissing a rated thread takes it off the board.
+    const before = await t.db.withOrg(ORG, (tx) => redditThreads.results!(tx));
+    expect(before.length).toBeGreaterThan(0);
+    await set(t, String(before[0].data.threadId), "dismissed");
+    const after = await t.db.withOrg(ORG, (tx) => redditThreads.results!(tx));
+    expect(after.map((r) => r.key)).not.toContain(before[0].key);
+    expect(after).toHaveLength(before.length - 1);
+    // A replied thread stays: its question can still deserve an article.
+    await set(t, String(after[0].data.threadId), "replied");
+    expect(await t.db.withOrg(ORG, (tx) => redditThreads.results!(tx))).toHaveLength(after.length);
   });
 });

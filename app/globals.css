@@ -240,6 +240,19 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .chip.medium { background: var(--wait-bg); color: var(--wait); }
 .thread-reason { margin: 0; font-size: 14.5px; }
 .thread-snippet { margin: 0; font-size: 13.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.thread-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 4px; }
+button.mini, summary.mini { display: inline-flex; align-items: center; padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
+summary.mini::-webkit-details-marker { display: none; }
+button.mini:hover, summary.mini:hover { background: var(--soft); }
+button.mini.quiet { border-color: transparent; background: none; color: var(--muted); }
+button.mini.quiet:hover { color: var(--fg); }
+.replied[open] { flex-basis: 100%; }
+.replied-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; max-width: 560px; }
+.replied-form label { flex: 1; min-width: 240px; font-size: 13px; }
+.chip.status { background: var(--soft); color: var(--fg); }
+.chip.status.saved { background: var(--wait-bg); color: var(--wait); }
+.chip.status.replied { background: var(--ok-bg); color: var(--ok); }
+.thread.dismissed { opacity: 0.6; }
 .thread-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; font-size: 13.5px; }
 .thread details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
 .bars { display: grid; gap: 7px; margin-top: 10px; max-width: 520px; }

@@ -17,6 +17,7 @@ import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
 import { env } from "@/src/env";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
+import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
 import { requireAdmin, researchRedirectUri } from "@/src/research/admin";
 import { loadConnection, recordFailure, removeTool, savePending, saveTool } from "@/src/research/connection";
 import { checkAddress, ResearchToolError } from "@/src/research/http";
@@ -51,6 +52,23 @@ async function startCapability(orgId: string, id: string, raw: unknown, onInvali
   if (!parsed.success) redirect(onInvalid);
   const started = await capability.createAndStart(orgId, parsed.data);
   redirect(started.statusPath);
+}
+
+/**
+ * Reddit: record what a person decided about a thread (saved, replied, dismissed, or new again).
+ * Nothing is posted: "replied" means they replied on Reddit themselves.
+ */
+export async function setRedditThreadStatus(threadId: string, status: string, back: string, formData: FormData) {
+  const { orgId, email } = await requireSession();
+  // Only back to a Reddit page of this app.
+  const page = /^\/reddit(\/[0-9a-f-]{36})?(\?[\w=&-]*)?$/i.test(back) ? back : "/reddit";
+  const withError = (code: string) => `${page}${page.includes("?") ? "&" : "?"}error=${code}`;
+  if (!UUID.test(threadId) || !isThreadStatus(status)) redirect(withError("invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) =>
+    setThreadStatus(tx, threadId, status, email, String(formData.get("replyLink") ?? "")),
+  );
+  revalidatePath("/", "layout");
+  redirect(outcome === "ok" ? page : withError(outcome === "reply-link" ? "reply-link" : "invalid-input"));
 }
 
 /** Brain: start what a proposal suggests. Only the fields its rule marked editable are read from the form. */

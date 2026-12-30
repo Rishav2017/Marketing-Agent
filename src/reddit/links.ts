@@ -34,6 +34,8 @@ export type ThreadLink = {
   /** Reddit accepts this form without a subreddit, so every link to a thread gives the same one. */
   url: string;
   subreddit: string | null;
+  /** Set when the link leads to one comment in the thread. */
+  commentId: string | null;
 };
 
 /** The thread a link leads to, or null if it is not a link to a Reddit thread. */
@@ -59,6 +61,7 @@ export function parseThreadLink(raw: string): ThreadLink | null {
     url: `https://www.reddit.com/comments/${externalId}/`,
     // Reddit ignores case in community names.
     subreddit: match.groups.subreddit?.toLowerCase() ?? null,
+    commentId: match.groups.comment?.toLowerCase() ?? null,
   };
 }
 

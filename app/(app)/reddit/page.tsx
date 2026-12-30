@@ -20,13 +20,23 @@ const ERRORS: Record<string, string> = {
   "invalid-input": "That scan could not be started.",
   "fresh-unavailable": FRESH_UNAVAILABLE,
   "daily-limit": "Your organisation has used its new-thread searches for today. Try again tomorrow; ranking scans still work.",
+  "reply-link": "That link does not lead into that thread, so it was not saved. Paste the link to your own comment, or leave it empty.",
 };
 const TOP = 6;
+const LISTED = 50;
+type List = "best" | "saved" | "replied" | "dismissed";
+const LISTS: { key: List; label: string }[] = [
+  { key: "best", label: "Best" },
+  { key: "saved", label: "Saved" },
+  { key: "replied", label: "Replied" },
+  { key: "dismissed", label: "Dismissed" },
+];
 
-export default async function RedditPage({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
+export default async function RedditPage({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string; list?: string }> }) {
   const { orgId } = await requireSession();
-  const { error, saved } = await searchParams;
-  const { profile, scans, best, totals } = await getDeps().db.withOrg(orgId, async (tx) => ({
+  const { error, saved, list: wanted } = await searchParams;
+  const list = LISTS.find((l) => l.key === wanted)?.key ?? "best";
+  const { profile, scans, best, totals, decided } = await getDeps().db.withOrg(orgId, async (tx) => ({
     profile: await loadProfile(tx),
     scans: await tx.query<Scan>(
       `select s.id, s.kind, s.status, s.threads_found, s.created_at,
@@ -38,12 +48,28 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
         group by s.id order by s.created_at desc limit 20`,
       [STRONG, FAIR],
     ),
-    best: await tx.query<ThreadRow>(
-      `select ${THREAD_COLUMNS} from reddit_threads t
-        where t.is_opportunity and t.score >= $1
-        order by t.score desc, t.posted_at desc nulls last limit $2`,
-      [FAIR, TOP],
-    ),
+    best:
+      list === "best"
+        ? await tx.query<ThreadRow>(
+            // Threads still waiting for a decision or a reply.
+            `select ${THREAD_COLUMNS} from reddit_threads t
+              where t.is_opportunity and t.score >= $1 and t.status in ('new', 'saved')
+              order by t.score desc, t.posted_at desc nulls last limit $2`,
+            [FAIR, TOP],
+          )
+        : await tx.query<ThreadRow>(
+            `select ${THREAD_COLUMNS} from reddit_threads t where t.status = $1
+              order by t.status_at desc nulls last, t.score desc nulls last limit $2`,
+            [list, LISTED],
+          ),
+    decided: (
+      await tx.query<Record<List, number>>(
+        `select count(*) filter (where status = 'saved')::int as saved,
+                count(*) filter (where status = 'replied')::int as replied,
+                count(*) filter (where status = 'dismissed')::int as dismissed
+           from reddit_threads`,
+      )
+    )[0],
     totals: (
       await tx.query<{ threads: number; strong: number; fair: number }>(
         `select count(*)::int as threads,
@@ -114,23 +140,32 @@ export default async function RedditPage({ searchParams }: { searchParams: Promi
       {profile && (
         <section className="col">
           <div className="row">
-            <h2>Best opportunities</h2>
+            <h2>{list === "best" ? "Best opportunities" : `${LISTS.find((l) => l.key === list)!.label} threads`}</h2>
             {latestDone && (
               <Link className="small" href={`/reddit/${latestDone.id}`}>
                 See everything in the latest scan →
               </Link>
             )}
           </div>
+          <nav className="tabs" aria-label="Which threads to show">
+            {LISTS.map((l) => (
+              <Link key={l.key} href={l.key === "best" ? "/reddit" : `/reddit?list=${l.key}`} className={`tab${l.key === list ? " active" : ""}`} aria-current={l.key === list ? "page" : undefined}>
+                {l.label} {l.key !== "best" && <span className="count">{decided[l.key]}</span>}
+              </Link>
+            ))}
+          </nav>
           {best.length === 0 ? (
             <p className="card empty">
-              {scans.length === 0
+              {list !== "best"
+                ? `No ${list} threads yet. Use the buttons on a thread to mark it.`
+                : scans.length === 0
                 ? "No scans yet. Start one above and the best threads will appear here."
-                : "No thread has scored 40 or more yet. Open a scan to see the weaker matches, or adjust your keywords below."}
+                  : "No open thread scores 40 or more. Open a scan to see the weaker matches, or adjust your keywords below."}
             </p>
           ) : (
             <div className="threads">
               {best.map((t) => (
-                <ThreadCard key={t.id} thread={t} />
+                <ThreadCard key={t.id} thread={t} back={list === "best" ? "/reddit" : `/reddit?list=${list}`} />
               ))}
             </div>
           )}

@@ -151,6 +151,8 @@ export async function scoreNext(ctx: Ctx): Promise<"more" | "done" | "failed" | 
          join (select thread_id, min(position) as best from reddit_findings where scan_id = $1 group by thread_id) f
            on f.thread_id = t.id
         where t.assessment is null and t.failed_scan_id is distinct from $1
+          -- A thread a person dismissed is not worth a model call.
+          and t.status <> 'dismissed'
         order by f.best nulls last, t.id
         limit 1`,
       [scanId],

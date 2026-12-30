@@ -16,13 +16,19 @@ const STOPPED: Record<string, string> = {
     "Rating stopped because the AI model could not be reached. Run another scan to rate the rest; threads already rated are not asked about again.",
 };
 
-type Show = "best" | "weak" | "off" | "unrated" | "all";
-const SHOWS: { key: Show; label: string; tiers: Tier[] }[] = [
-  { key: "best", label: "Best", tiers: ["strong", "fair"] },
-  { key: "weak", label: "Weak matches", tiers: ["weak"] },
-  { key: "off", label: "Off topic", tiers: ["off"] },
-  { key: "unrated", label: "Not rated", tiers: ["unrated"] },
-  { key: "all", label: "All", tiers: ["strong", "fair", "weak", "off", "unrated"] },
+type Show = "best" | "weak" | "off" | "unrated" | "saved" | "replied" | "dismissed" | "all";
+const isOpen = (t: ThreadRow) => t.status === "new" || t.status === "saved";
+const inTiers = (tiers: Tier[]) => (t: ThreadRow) => isOpen(t) && tiers.includes(tierOf(t));
+// The first four show threads still waiting for you; the next three, what you decided.
+const SHOWS: { key: Show; label: string; match: (t: ThreadRow) => boolean }[] = [
+  { key: "best", label: "Best", match: inTiers(["strong", "fair"]) },
+  { key: "weak", label: "Weak matches", match: inTiers(["weak"]) },
+  { key: "off", label: "Off topic", match: inTiers(["off"]) },
+  { key: "unrated", label: "Not rated", match: inTiers(["unrated"]) },
+  { key: "saved", label: "Saved", match: (t) => t.status === "saved" },
+  { key: "replied", label: "Replied", match: (t) => t.status === "replied" },
+  { key: "dismissed", label: "Dismissed", match: (t) => t.status === "dismissed" },
+  { key: "all", label: "All", match: () => true },
 ];
 
 export default async function RedditScanPage({
@@ -30,7 +36,7 @@ export default async function RedditScanPage({
   searchParams,
 }: {
   params: Promise<{ scanId: string }>;
-  searchParams: Promise<{ show?: string; sort?: string }>;
+  searchParams: Promise<{ show?: string; sort?: string; error?: string }>;
 }) {
   const { scanId } = await params;
   if (!UUID.test(scanId)) notFound();
@@ -66,7 +72,7 @@ export default async function RedditScanPage({
   const fresh = scan.kind === "fresh";
   const count = (tiers: Tier[]) => threads.filter((t) => tiers.includes(tierOf(t))).length;
   const rated = threads.length - count(["unrated"]);
-  const shown = threads.filter((t) => show.tiers.includes(tierOf(t)));
+  const shown = threads.filter(show.match);
   if (newest) shown.sort((a, b) => new Date(b.posted_at ?? 0).getTime() - new Date(a.posted_at ?? 0).getTime());
   const href = (next: { show?: string; sort?: string }) => {
     const p = new URLSearchParams();
@@ -87,6 +93,9 @@ export default async function RedditScanPage({
         sub={`Started ${ago(scan.created_at)} · ${scan.searches.length} searches · ${fresh ? "found by the research tool" : "found on Google"}`}
       />
 
+      {query.error === "reply-link" && (
+        <p className="card error">That link does not lead into this thread, so it was not saved. Paste the link to your own comment, or leave it empty.</p>
+      )}
       {working && (
         <section className="card">
           <strong>
@@ -123,7 +132,7 @@ export default async function RedditScanPage({
             <nav className="tabs" aria-label="Which threads to show">
               {SHOWS.map((s) => (
                 <Link key={s.key} href={href({ show: s.key })} className={`tab${s.key === show.key ? " active" : ""}`} aria-current={s.key === show.key ? "page" : undefined}>
-                  {s.label} <span className="count">{count(s.tiers)}</span>
+                  {s.label} <span className="count">{threads.filter(s.match).length}</span>
                 </Link>
               ))}
             </nav>
@@ -143,13 +152,13 @@ export default async function RedditScanPage({
               {show.key === "best"
                 ? working
                   ? "No strong or fair thread yet."
-                  : "No thread in this scan scored 40 or more. Look under “Weak matches”, or adjust your keywords."
+                  : "No open thread in this scan scored 40 or more. Look under “Weak matches”, or adjust your keywords."
                 : "Nothing here."}
             </p>
           ) : (
             <div className="threads">
               {shown.map((t) => (
-                <ThreadCard key={t.id} thread={t} />
+                <ThreadCard key={t.id} thread={t} back={href({})} />
               ))}
             </div>
           )}

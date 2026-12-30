@@ -145,6 +145,12 @@ with no Google position.
   servers. Read Dialog's terms, and Reddit's commercial API terms if you self-host, before customers
   use it.
 
+**Thread status.** A person marks a thread saved, replied or dismissed (`src/reddit/status.ts`); it
+starts as new. "Replied" means they replied on Reddit themselves: Markie posts nothing. A link to
+their comment can be kept if it leads into the same thread. A later scan that finds the thread again
+leaves the status alone. Dismissed threads are hidden from the lists, are not rated, and are not
+reported to the brain. Not built: checking later whether a reply is still up.
+
 ### The brain
 
 The brain connects the agents. It never does an agent's work: it reads what they produced, proposes
@@ -214,8 +220,8 @@ the profile's. The profile is still needed, because threads are rated against it
 - Dates for ranking scans: the Google search provider rejected every date filter tried (`search_param`
   and `date_from`), so threads found only by a ranking scan have no date and recency is left out of
   their score.
-- Suggesting the Reddit profile from the website, per-org scoring weights, re-rating a thread when the
-  profile changes, and a thread's saved / dismissed status.
+- Suggesting the Reddit profile from the website, per-org scoring weights, and re-rating a thread when
+  the profile changes.
 
 - Rewriting a thin page. An article started from an audit finding is a new, separate article on the page's
   topic; the page itself is unchanged, so the finding stays until the page gets more content.

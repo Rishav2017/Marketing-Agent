@@ -11,9 +11,10 @@ import { NavLink } from "./nav-link";
 import { SettingsMenu } from "./settings-menu";
 
 /** Where each agent's channel opens. An agent without an entry is listed by its title, unlinked. */
-const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" }> = {
+const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" | "linkedin" }> = {
   "seo-article": { label: "Articles", href: "/articles", match: ["/runs"], icon: "doc" },
   "reddit-threads": { label: "Reddit", href: "/reddit", icon: "chat" },
+  "linkedin-posts": { label: "LinkedIn", href: "/linkedin", icon: "linkedin" },
 };
 const ORDER = Object.keys(CHANNELS);
 /** Agents that live behind the single SEO link, not in the channel list. */

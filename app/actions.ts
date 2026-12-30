@@ -20,6 +20,8 @@ import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
 import { env } from "@/src/env";
+import { isTone } from "@/src/linkedin/draft";
+import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/linkedin/run";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
 import { requireAdmin, researchRedirectUri } from "@/src/research/admin";
@@ -289,6 +291,61 @@ export async function stopRedditScan(scanId: string) {
   }
   revalidatePath(`/reddit/${scanId}`);
   revalidatePath("/reddit");
+}
+
+/** LinkedIn: ask for a batch of drafts. Nothing is posted. */
+export async function startLinkedInBatch(formData: FormData) {
+  const { orgId } = await requireSession();
+  const raw = { count: formData.get("count") ?? undefined, tone: formData.get("tone") ?? undefined, topic: String(formData.get("topic") ?? "") };
+  try {
+    await startCapability(orgId, "linkedin-posts", raw, "/linkedin?error=invalid-input");
+  } catch (err) {
+    // Compared by name: the capability may be a separately bundled copy of the module.
+    const refused = { NoProductProfile: "no-profile", DraftLimitReached: "daily-limit" }[String((err as Error)?.name)];
+    if (refused) redirect(`/linkedin?error=${refused}`);
+    throw err;
+  }
+}
+
+/** Only back to the LinkedIn page of this app. */
+const linkedInBack = (back: string) => {
+  const page = /^\/linkedin(\?[\w=&-]*)?$/i.test(back) ? back.replace(/([?&])(error|done)=[\w-]*&?/g, "$1").replace(/[?&]$/, "") : "/linkedin";
+  return (key: "error" | "done", code: string) => `${page}${page.includes("?") ? "&" : "?"}${key}=${code}`;
+};
+
+/** LinkedIn: keep a person's own wording for a post. */
+export async function saveLinkedInPost(postId: string, back: string, formData: FormData) {
+  const { orgId } = await requireSession();
+  const to = linkedInBack(back);
+  if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => saveEdit(tx, postId, String(formData.get("body") ?? "")));
+  revalidatePath("/linkedin");
+  redirect(outcome === "ok" ? to("done", "saved") : to("error", outcome === "invalid" ? "length" : "invalid-input"));
+}
+
+/** LinkedIn: have the agent rewrite one draft in a tone. One more model call. */
+export async function rewriteLinkedInPost(postId: string, tone: string, back: string) {
+  const { orgId } = await requireSession();
+  const to = linkedInBack(back);
+  if (!UUID.test(postId) || !isTone(tone)) redirect(to("error", "invalid-input"));
+  const { db, model, limits, prices } = getDeps();
+  const outcome = await rewritePost({ db, model, limits, prices, orgId }, postId, tone);
+  revalidatePath("/linkedin");
+  const failed = { "not-found": "invalid-input", limit: "rewrite-limit", budget: "budget", failed: "rewrite-failed" }[outcome as string];
+  redirect(failed ? to("error", failed) : to("done", "rewritten"));
+}
+
+/**
+ * LinkedIn: record what a person decided about a draft (approved, posted, dismissed, or a draft again).
+ * Nothing is posted: "posted" means they posted it on LinkedIn themselves.
+ */
+export async function setLinkedInPostStatus(postId: string, status: string, back: string, formData: FormData) {
+  const { orgId, email } = await requireSession();
+  const to = linkedInBack(back);
+  if (!UUID.test(postId) || !isPostStatus(status)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => setPostStatus(tx, postId, status, email, String(formData.get("postLink") ?? "")));
+  revalidatePath("/", "layout");
+  redirect(outcome === "ok" ? to("done", status) : to("error", outcome === "post-link" ? "post-link" : "invalid-input"));
 }
 
 export async function stopAudit(auditId: string) {

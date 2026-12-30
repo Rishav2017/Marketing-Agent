@@ -177,6 +177,22 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
         } else {
           content = text({ intent_type: "asking_for_recommendations", buyer_intent: 80, product_relevance: 70, problem_alignment: 60, audience_fit: 50, reason: "The writer asks which tool to use for a need the product covers." });
         }
+      } else if (node === "linkedin") {
+        // The prompt is JSON. The post is built from the task, tone and topic alone, so text in
+        // the product or article fields cannot change what comes back here.
+        const sent = JSON.parse(userText) as { task: string; tone: string; topic?: string | null; avoid?: string[]; current?: string; product: { name: string } };
+        if (opts.scoreUnavailable) throw new Error("model unavailable");
+        const topic = sent.topic ?? "what we learned building it";
+        if (topic.includes("BROKEN")) {
+          content = [{ type: "text" as const, text: JSON.stringify({ angle: "x", body: "too short" }) }];
+        } else {
+          const n = (sent.avoid?.length ?? 0) + 1;
+          const stat = topic.includes("STAT") ? " Teams that do this ship 40% faster." : "";
+          content = text({
+            angle: sent.task === "rewrite" ? `Rewritten in a ${sent.tone} tone` : `Angle ${n} on ${topic}`,
+            body: `${sent.task === "rewrite" ? "Said another way" : `Post ${n}`}, in a ${sent.tone} tone, about ${topic}.\n\nMost teams skip the plain step that matters, and pay for it later.${stat}\n\nThat is why we built ${sent.product.name}.`,
+          });
+        }
       } else if (node === "checks") {
         content = text(opts.brandVoice ?? { passed: true, issues: [] });
       } else {

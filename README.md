@@ -240,6 +240,29 @@ the profile's. The profile is still needed, because threads are rated against it
 - DataForSEO request costs are not counted in the run budget, which covers model usage only.
 - Traces go to whatever `OTEL_EXPORTER_OTLP_ENDPOINT` points at; nothing is configured locally.
 
+## LinkedIn posts
+
+The LinkedIn agent (`linkedin-posts`, `src/linkedin/`) drafts posts for a person to edit, approve
+and post. **It posts nothing**: this stage has no connection to LinkedIn at all. "Copy and open
+LinkedIn" copies the approved text and opens LinkedIn's own composer; the person pastes and posts.
+
+- **What it writes from.** The product profile (the one on the Reddit page) and the topics of the
+  organisation's published articles, plus the voice guide. Nothing from the web. All of it goes to
+  the model as JSON data, and the model has no tools.
+- **One model call per post**, one after another so each knows the angles already used. Each call
+  goes through the budget gate and the ledger (`node_runs.linkedin_batch_id`). A rewrite is one
+  more call, charged to the same batch, at most 5 per post.
+- **Checks in code, not by a model** (`src/linkedin/checks.ts`). A figure that is not in the
+  product profile, a link, more than three hashtags, hype words and length are shown above the
+  post as things to check. They warn; they do not block. They run again after every edit.
+- **Statuses.** draft, approved, posted, dismissed. Only an approved post can be marked posted, and
+  the optional link must be an https linkedin.com address.
+- **Limits.** `MARKIE_LINKEDIN_DAILY_DRAFTS` drafts per organisation per day, 1 to 5 per request.
+- **Brain.** `article-linkedin-post` suggests one post for an article published in the last 14
+  days that has none yet, two suggestions at most.
+
+Not built yet: posting through LinkedIn's API, scheduling, learning from edits, analytics.
+
 ## SEO sections
 
 The sidebar's SEO group holds Growth Actions, Site Performance (Site Audit, Position Tracking),

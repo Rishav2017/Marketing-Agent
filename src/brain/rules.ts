@@ -40,6 +40,9 @@ const DAY = 86_400_000;
 export const STRONG_THREAD = 60;
 export const STALE_AUDIT_DAYS = 30;
 export const STALE_POSITIONS_DAYS = 7;
+/** Only a recently published article suggests a LinkedIn post, and only a couple at a time. */
+export const LINKEDIN_ARTICLE_DAYS = 14;
+export const LINKEDIN_ARTICLES_AT_ONCE = 2;
 /** Page two of Google: close enough that one good article can move it onto page one. */
 export const STRIKING = { from: 11, to: 20 };
 
@@ -232,6 +235,28 @@ export const RULES: readonly Rule[] = [
           input: {},
           editable: [],
           evidence: [c],
+        }));
+    },
+  },
+  {
+    id: "article-linkedin-post",
+    reads: "article",
+    capability: "linkedin-posts",
+    propose(board, { now }) {
+      const topicOf = (summary: string) => summary.slice(0, 200);
+      const covered = new Set(of(board, "linkedin_post").map((p) => text(p.data.topic).toLowerCase()));
+      return of(board, "article")
+        .filter((a) => a.data.status === "published" && now.getTime() - a.at.getTime() <= LINKEDIN_ARTICLE_DAYS * DAY)
+        .filter((a) => !covered.has(topicOf(a.summary).toLowerCase()))
+        .sort((a, b) => b.at.getTime() - a.at.getTime())
+        .slice(0, LINKEDIN_ARTICLES_AT_ONCE)
+        .map((a) => ({
+          key: a.key,
+          title: "Write a LinkedIn post about a published article",
+          reason: `“${a.summary}” is published. A LinkedIn post on the same subject brings it to people who follow you there. You post it yourself.`,
+          input: { count: 1, tone: "thought_leader", topic: topicOf(a.summary) },
+          editable: [{ name: "topic", label: "Topic" }],
+          evidence: [a],
         }));
     },
   },

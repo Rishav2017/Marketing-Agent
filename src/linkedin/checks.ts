@@ -1,0 +1,40 @@
+import { MAX_POST_CHARS, type PostSource } from "./draft";
+
+const HYPE = ["revolutionary", "game-changing", "game changing", "supercharge", "unlock", "cutting-edge", "world-class"];
+
+/** The text a figure in a post has to appear in to count as the organisation's own. */
+export const sourceText = (source: PostSource) =>
+  [source.product.name, source.product.description, source.product.audience, ...source.articles.flatMap((a) => [a.topic, a.keyword])].join("\n").toLowerCase();
+
+/**
+ * Things a person should look at before posting, found by rules, not by a model.
+ * A figure the organisation never gave is the one that matters most: it is how a
+ * made-up statistic would get out.
+ */
+export function checkPost(body: string, source: PostSource): string[] {
+  const found: string[] = [];
+  const known = sourceText(source);
+
+  if (body.length > MAX_POST_CHARS) found.push(`Longer than LinkedIn allows (${body.length} of ${MAX_POST_CHARS} characters).`);
+  if (body.trim().length < 80) found.push("Very short for a post.");
+
+  const figures = new Set<string>();
+  for (const [match] of body.matchAll(/\$?\d[\d,.]*\s?(?:%|percent\b|x\b|k\b|m\b|million\b|billion\b|\+)?/gi)) {
+    const figure = match.trim().replace(/[.,]$/, "");
+    const value = Number(figure.replace(/[^\d.]/g, ""));
+    // Small plain numbers ("3 steps") are not claims. A year is not either.
+    const plain = /^\d+$/.test(figure);
+    if (plain && (value <= 10 || (value >= 1990 && value <= 2100))) continue;
+    if (!known.includes(figure.toLowerCase())) figures.add(figure);
+  }
+  if (figures.size) {
+    found.push(`Contains ${figures.size === 1 ? "a figure" : "figures"} not found in your product profile: ${[...figures].slice(0, 4).join(", ")}. Check ${figures.size === 1 ? "it" : "them"} before posting.`);
+  }
+
+  if (/https?:\/\/|www\.\S/i.test(body)) found.push("Contains a link. Check it is yours and correct.");
+  const hashtags = body.match(/(^|\s)#\w+/g)?.length ?? 0;
+  if (hashtags > 3) found.push(`${hashtags} hashtags. Three or fewer reads better.`);
+  const hype = HYPE.filter((word) => body.toLowerCase().includes(word));
+  if (hype.length) found.push(`Uses words your voice guide avoids: ${hype.join(", ")}.`);
+  return found;
+}

@@ -26,10 +26,16 @@ export default async function LibraryPage() {
         where is_opportunity and score is not null and status <> 'dismissed' order by score desc, last_seen_at desc limit $1`,
       [LATEST],
     ),
+    posts: await tx.query<{ id: string; angle: string; status: string; post_url: string | null; created_at: Date }>(
+      `select id, angle, status, post_url, created_at from linkedin_posts
+        where status in ('approved', 'posted') order by coalesce(decided_at, created_at) desc limit $1`,
+      [LATEST],
+    ),
     counts: (
-      await tx.query<{ articles: number; audits: number; threads: number }>(
+      await tx.query<{ articles: number; audits: number; threads: number; posts: number }>(
         `select (select count(*) from runs)::int as articles, (select count(*) from audits)::int as audits,
-                (select count(*) from reddit_threads)::int as threads`,
+                (select count(*) from reddit_threads)::int as threads,
+                (select count(*) from linkedin_posts where status in ('approved', 'posted'))::int as posts`,
       )
     )[0],
   }));
@@ -108,6 +114,36 @@ export default async function LibraryPage() {
                   <div className="lib-meta">
                     <span className="chip sub">{t.subreddit ? `r/${t.subreddit}` : "Reddit"}</span>
                     <span className="muted small">Score {t.score}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>
+              LinkedIn posts <span className="muted">· {d.counts.posts}</span>
+            </h2>
+            <Link href="/linkedin?show=approved">All posts</Link>
+          </div>
+          {d.posts.length === 0 ? (
+            <p className="muted">No approved posts yet.</p>
+          ) : (
+            <ul className="lib">
+              {d.posts.map((p) => (
+                <li key={p.id}>
+                  {p.post_url ? (
+                    <a href={p.post_url} target="_blank" rel="noopener noreferrer">
+                      {p.angle}
+                    </a>
+                  ) : (
+                    <Link href={`/linkedin?show=${p.status}`}>{p.angle}</Link>
+                  )}
+                  <div className="lib-meta">
+                    <StatusPill status={p.status} />
+                    <span className="muted small">{ago(p.created_at)}</span>
                   </div>
                 </li>
               ))}

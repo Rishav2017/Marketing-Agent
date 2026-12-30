@@ -52,6 +52,9 @@ const Env = z.object({
   // Most keywords one organisation may track. Each costs one deep Google search per check.
   MARKIE_SEO_MAX_KEYWORDS: z.coerce.number().int().min(1).max(500).default(25),
 
+  // Most LinkedIn drafts one organisation may ask for in 24 hours. Each is one model call.
+  MARKIE_LINKEDIN_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
+
   // Most pages one site audit may crawl.
   MARKIE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).max(5000).default(100),
 

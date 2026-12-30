@@ -53,6 +53,12 @@ p { margin: 8px 0; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--fg); font-weight: 500; }
 .nav-item:hover { background: var(--soft); text-decoration: none; }
 .nav-item.active { background: var(--soft); color: var(--fg); }
+.nav-fold { margin-top: 14px; display: grid; gap: 2px; }
+.nav-fold > summary { list-style: none; cursor: pointer; }
+.nav-fold > summary::-webkit-details-marker { display: none; }
+.nav-fold .chev { margin-left: auto; color: var(--muted); transition: transform 0.15s; }
+.nav-fold[open] .chev { transform: rotate(180deg); }
+.nav-item.sub { padding-left: 22px; font-size: 14px; }
 .settings { position: relative; display: flex; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .user-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .settings button.icon-btn { border-radius: 8px; }
@@ -282,3 +288,33 @@ details.fold > summary span { font-size: 14px; font-weight: 400; }
 .progress { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; margin-top: 10px; }
 .progress span { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
 @media (max-width: 640px) { .thread { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; } .score { width: 44px; height: 44px; font-size: 18px; } .bar-row { grid-template-columns: 96px minmax(0, 1fr) 60px; } }
+
+/* Add-ons */
+.offer { --offer: light-dark(#7c3aed, #a78bfa); --offer-soft: light-dark(#f5f3ff, #221b3a); --offer-ring: light-dark(#e4d8fb, #3b2f63); display: grid; gap: 40px; padding-top: 24px; }
+.offer-head { display: grid; gap: 14px; justify-items: center; text-align: center; }
+.offer-head h1 { display: block; font-size: clamp(32px, 4.4vw, 54px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
+.offer-accent { color: var(--offer); }
+.offer-head p { max-width: 640px; margin: 0; font-size: 17px; }
+.offer-card { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding: 40px; background: var(--surface); border-radius: 22px; box-shadow: 0 0 0 10px var(--offer-ring); margin: 10px; }
+.offer-buy { display: grid; gap: 18px; align-content: start; padding-right: 40px; border-right: 1px solid var(--line); }
+.offer-plan { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.offer-plan h2 { font-size: 24px; margin: 0; }
+.offer-badge { padding: 4px 10px; border-radius: 8px; background: var(--offer-soft); color: var(--offer); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.offer-price { margin: 0; }
+.offer-price strong { font-size: clamp(44px, 5vw, 68px); font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.offer-price span { font-size: 17px; font-weight: 500; }
+button.offer-cta { justify-self: stretch; gap: 10px; padding: 16px 20px; border: 0; border-radius: 999px; background: var(--offer); color: light-dark(#ffffff, #14101f); font-size: 18px; box-shadow: 0 0 0 5px var(--offer-ring); }
+button.offer-cta:hover { filter: brightness(1.08); }
+.offer-note { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+.offer-detail { display: grid; gap: 22px; align-content: start; }
+.offer-detail h3 { font-size: 17px; }
+.offer-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }
+.offer-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: start; }
+.offer-list svg { color: var(--offer); margin-top: 2px; }
+.offer-why { display: grid; gap: 8px; padding: 20px; border-radius: 14px; background: var(--offer-soft); }
+.offer-why p { margin: 0; line-height: 1.6; }
+@media (max-width: 1100px) {
+  .offer-card { grid-template-columns: 1fr; padding: 28px; }
+  .offer-buy { padding-right: 0; padding-bottom: 28px; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 640px) { .offer-list { grid-template-columns: 1fr; } }

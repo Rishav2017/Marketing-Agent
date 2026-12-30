@@ -1,3 +1,4 @@
+import { ChevronDown, Crown, Link2, Puzzle } from "lucide-react";
 import { cookies } from "next/headers";
 import { THEME_COOKIE, readTheme } from "@/app/theme";
 import { Icon } from "@/app/ui";
@@ -72,6 +73,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </span>
             );
           })}
+
+          <details className="nav-fold" open>
+            <summary className="nav-item">
+              <Puzzle size={18} aria-hidden /> Add-ons <ChevronDown size={16} aria-hidden className="chev" />
+            </summary>
+            <NavLink href="/add-ons/directory-submission" sub>
+              <Link2 size={16} aria-hidden /> Get 350+ Backlinks
+            </NavLink>
+            <NavLink href="/add-ons/human-curated" sub>
+              <Crown size={16} aria-hidden /> Human Curated Service
+            </NavLink>
+          </details>
         </nav>
         <SettingsMenu email={session.email} initialTheme={theme} />
       </aside>

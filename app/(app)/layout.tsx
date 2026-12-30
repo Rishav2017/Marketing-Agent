@@ -1,4 +1,4 @@
-import { ChevronDown, Crown, Link2, Puzzle } from "lucide-react";
+import { ChevronDown, Crown, Gauge, Link2, Puzzle, Swords, TrendingUp } from "lucide-react";
 import { cookies } from "next/headers";
 import { THEME_COOKIE, readTheme } from "@/app/theme";
 import { Icon } from "@/app/ui";
@@ -12,11 +12,12 @@ import { SettingsMenu } from "./settings-menu";
 
 /** Where each agent's channel opens. An agent without an entry is listed by its title, unlinked. */
 const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" }> = {
-  "seo-audit": { label: "SEO", href: "/audits", icon: "globe" },
   "seo-article": { label: "Articles", href: "/articles", match: ["/runs"], icon: "doc" },
   "reddit-threads": { label: "Reddit", href: "/reddit", icon: "chat" },
 };
 const ORDER = Object.keys(CHANNELS);
+/** Agents that live in the SEO group below, not in the channel list. */
+const IN_SEO_GROUP = ["seo-audit", "seo-domain", "seo-positions"];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
@@ -28,7 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
     return { todo: n, messages: await loadChat(tx) };
   });
-  const channels = [...capabilities].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
+  const channels = capabilities.filter((c) => !IN_SEO_GROUP.includes(c.id)).sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
 
   return (
     <div className="shell">
@@ -73,6 +74,47 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </span>
             );
           })}
+
+          <div className="nav-group">SEO</div>
+          <NavLink href="/seo/actions">
+            <TrendingUp size={18} aria-hidden /> Growth Actions
+          </NavLink>
+          <details className="nav-fold tight" open>
+            <summary className="nav-item">
+              <Gauge size={18} aria-hidden /> Site Performance <ChevronDown size={16} aria-hidden className="chev" />
+            </summary>
+            <NavLink href="/audits" sub>
+              Site Audit
+            </NavLink>
+            <NavLink href="/seo/positions" sub>
+              Position Tracking
+            </NavLink>
+          </details>
+          <details className="nav-fold tight" open>
+            <summary className="nav-item">
+              <Swords size={18} aria-hidden /> Competitive Analysis <ChevronDown size={16} aria-hidden className="chev" />
+            </summary>
+            <NavLink href="/seo/domain" sub>
+              Domain Overview
+            </NavLink>
+            <NavLink href="/seo/rankings" sub>
+              Organic Rankings
+            </NavLink>
+            <NavLink href="/seo/top-pages" sub>
+              Top Pages
+            </NavLink>
+          </details>
+          <details className="nav-fold tight">
+            <summary className="nav-item">
+              <Link2 size={18} aria-hidden /> Off Page <ChevronDown size={16} aria-hidden className="chev" />
+            </summary>
+            <NavLink href="/seo/backlinks" sub>
+              Backlinks
+            </NavLink>
+            <NavLink href="/seo/backlink-audit" sub>
+              Backlink Audit
+            </NavLink>
+          </details>
 
           <details className="nav-fold" open>
             <summary className="nav-item">

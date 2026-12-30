@@ -3,6 +3,7 @@ import { articleInProgress } from "@/src/article-duplicates";
 import { loadBoard, refreshBoard } from "@/src/brain/board";
 import { approveProposal, dismissProposal, listProposals, MAX_DEPTH, MAX_OPEN_PER_RULE, runBrain } from "@/src/brain/proposals";
 import { isUtilityPage, keywordOf, RULES } from "@/src/brain/rules";
+import { capabilities } from "@/src/capabilities";
 import { redditThreads } from "@/src/capabilities/reddit-threads";
 import { seoArticle } from "@/src/capabilities/seo-article";
 import { seoAudit } from "@/src/capabilities/seo-audit";
@@ -114,7 +115,8 @@ describe("the contract", () => {
   });
 
   it("every rule starts a registered capability with input its schema accepts or a person completes", () => {
-    const ids = [seoArticle.id, seoAudit.id, redditThreads.id];
+    const ids = capabilities.map((c) => c.id);
+    expect(ids).toEqual(expect.arrayContaining([seoArticle.id, seoAudit.id, redditThreads.id]));
     for (const rule of RULES) expect(ids).toContain(rule.capability);
   });
 });

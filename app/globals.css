@@ -38,7 +38,7 @@ p { margin: 8px 0; }
 
 /* Shell */
 .shell { display: grid; grid-template-columns: 264px minmax(0, 1fr) auto; min-height: 100vh; }
-.sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 24px 14px 16px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+.sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 24px 14px 16px; background: var(--panel); border-right: 1px solid var(--line); }
 .brand { padding: 0 8px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; }
 .seg .nav-item { justify-content: center; padding: 7px 8px; font-size: 14px; color: var(--muted); }
@@ -48,7 +48,8 @@ p { margin: 8px 0; }
 .nav-item.locked:hover { background: none; }
 .nav-item.locked svg:last-child { margin-left: auto; }
 .brand { font: 700 26px/1 ui-serif, Georgia, "Times New Roman", serif; letter-spacing: -0.02em; }
-.nav { display: grid; gap: 2px; align-content: start; flex: 1; }
+/* The menu scrolls on its own, so the account strip stays at the foot of the sidebar. */
+.nav { display: grid; gap: 2px; align-content: start; flex: 1; min-height: 0; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
 .nav-group { margin: 18px 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--fg); font-weight: 500; }
 .nav-item:hover { background: var(--soft); text-decoration: none; }
@@ -58,7 +59,9 @@ p { margin: 8px 0; }
 .nav-fold > summary::-webkit-details-marker { display: none; }
 .nav-fold .chev { margin-left: auto; color: var(--muted); transition: transform 0.15s; }
 .nav-fold[open] .chev { transform: rotate(180deg); }
-.nav-item.sub { padding-left: 22px; font-size: 14px; }
+.nav-fold.tight { margin-top: 0; }
+.nav-item.sub { padding: 7px 10px 7px 38px; font-size: 14px; color: var(--muted); }
+.nav-item.sub.active, .nav-item.sub:hover { color: var(--fg); }
 .settings { position: relative; display: flex; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .user-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .settings button.icon-btn { border-radius: 8px; }
@@ -223,8 +226,6 @@ code { font: 13px ui-monospace, monospace; background: var(--soft); padding: 1px
   .sidebar { position: static; height: auto; }
   .grid { grid-template-columns: 1fr; }
   .content { padding: 24px 16px 60px; }
-  /* A wide table scrolls inside its card instead of pushing the page sideways. */
-  .card:has(> table) { overflow-x: auto; }
 }
 
 /* Reddit threads */
@@ -288,6 +289,16 @@ details.fold > summary span { font-size: 14px; font-weight: 400; }
 .progress { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; margin-top: 10px; }
 .progress span { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
 @media (max-width: 640px) { .thread { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; } .score { width: 44px; height: 44px; font-size: 18px; } .bar-row { grid-template-columns: 96px minmax(0, 1fr) 60px; } }
+
+/* A wide table scrolls inside its card instead of pushing the page sideways. */
+.card:has(> table) { overflow-x: auto; }
+.content { min-width: 0; }
+
+/* SEO tables */
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cell-url { display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.chip.bad { background: var(--bad-bg); color: var(--bad); }
+.card.warn { color: var(--wait); }
 
 /* Add-ons */
 .offer { --offer: light-dark(#7c3aed, #a78bfa); --offer-soft: light-dark(#f5f3ff, #221b3a); --offer-ring: light-dark(#e4d8fb, #3b2f63); display: grid; gap: 40px; padding-top: 24px; }

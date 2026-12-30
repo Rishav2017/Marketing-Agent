@@ -39,6 +39,9 @@ const of = (board: BoardResult[], kind: string) => board.filter((r) => r.kind ==
 const DAY = 86_400_000;
 export const STRONG_THREAD = 60;
 export const STALE_AUDIT_DAYS = 30;
+export const STALE_POSITIONS_DAYS = 7;
+/** Page two of Google: close enough that one good article can move it onto page one. */
+export const STRIKING = { from: 11, to: 20 };
 
 /** An article that exists, or is on its way, counts. One that ended without an article does not. */
 const liveArticles = (board: BoardResult[]) => of(board, "article").filter((a) => !canRetry(text(a.data.status)));
@@ -187,6 +190,48 @@ export const RULES: readonly Rule[] = [
           input: { domain: a.subject },
           editable: [],
           evidence: [a],
+        }));
+    },
+  },
+  {
+    id: "striking-distance-article",
+    reads: "keyword_position",
+    capability: "seo-article",
+    propose(board) {
+      const written = new Set(liveArticles(board).map((a) => text(a.data.keyword).toLowerCase()));
+      return of(board, "keyword_position")
+        .filter((k) => (k.score ?? 0) >= STRIKING.from && (k.score ?? 0) <= STRIKING.to)
+        .filter((k) => !written.has(text(k.data.keyword).toLowerCase()))
+        .sort((a, b) => (a.score ?? 0) - (b.score ?? 0) || a.key.localeCompare(b.key))
+        .map((k) => {
+          // The keyword was typed by the organisation, so it is not text from the web.
+          const keyword = text(k.data.keyword);
+          return {
+            key: k.key,
+            title: "Write an article for a keyword on page two",
+            reason: `${text(k.data.domain)} is at position ${k.score} for “${keyword}”. A focused article on it is the usual way onto page one.`,
+            input: { topic: keyword[0].toUpperCase() + keyword.slice(1), keyword, competitors: [] },
+            editable: ARTICLE_FIELDS,
+            evidence: [k],
+          };
+        });
+    },
+  },
+  {
+    id: "stale-positions",
+    reads: "position_check",
+    capability: "seo-positions",
+    propose(board, ctx) {
+      return of(board, "position_check")
+        .filter((c) => ctx.now.getTime() - c.at.getTime() > STALE_POSITIONS_DAYS * DAY)
+        .map((c) => ({
+          // Keyed by the check, so the next stale one proposes again.
+          key: `check:${text(c.data.checkId)}`,
+          title: "Check keyword positions again",
+          reason: `Positions were last checked ${Math.floor((ctx.now.getTime() - c.at.getTime()) / DAY)} days ago. A new check shows what moved.`,
+          input: {},
+          editable: [],
+          evidence: [c],
         }));
     },
   },

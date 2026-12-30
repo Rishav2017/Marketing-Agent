@@ -155,6 +155,8 @@ const REFUSALS: Record<string, string> = {
   NoRedditProfile: "The Reddit agent has no profile yet. Fill in “What to look for” on the Reddit page first.",
   FreshUnavailable: "New-thread scans are temporarily unavailable.",
   ResearchLimitReached: "Your organisation has used its new-thread searches for today.",
+  NoTrackedKeywords: "There are no keywords to check. Add some under Position Tracking first.",
+  LookupLimitReached: "Your organisation has used its domain lookups for today.",
 };
 
 /**

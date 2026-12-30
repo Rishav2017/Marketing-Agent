@@ -7,6 +7,7 @@ import { createStubCrawler } from "@/src/tools/crawler";
 import { createFakeModel, type FakeModelOptions } from "@/src/model-fake";
 import { createStubCms } from "@/src/tools/cms";
 import { createStubResearchTools } from "@/src/tools/research-tools";
+import { createStubSeoData } from "@/src/tools/seo-data";
 import { createStubThreadResearch } from "@/src/tools/thread-research";
 import { createStubThreadSearch } from "@/src/tools/thread-search";
 
@@ -63,6 +64,7 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
   const model = createFakeModel(opts.fake);
   const threadSearch = createStubThreadSearch();
   const threadResearch = createStubThreadResearch();
+  const seoData = createStubSeoData();
   const deps: Deps = {
     db,
     model,
@@ -71,10 +73,13 @@ export async function createTestDeps(opts: { fake?: FakeModelOptions; limits?: P
     crawler: createStubCrawler(),
     threadSearch,
     threadResearch,
+    seoData,
+    seoDailyLookups: 20,
+    seoMaxKeywords: 25,
     researchDailySearches: 60,
     brainWeeklyCostUsd: 20,
     limits: { ...LIMITS, ...opts.limits },
     prices: PRICES,
   };
-  return { deps, db, pg, cms, model, threadSearch, threadResearch };
+  return { deps, db, pg, cms, model, threadSearch, threadResearch, seoData };
 }

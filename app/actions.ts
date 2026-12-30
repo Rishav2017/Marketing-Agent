@@ -9,7 +9,9 @@ import { clearChat, sendMessage, type ChatResult } from "@/src/brain/chat";
 import { approveProposal, dismissProposal } from "@/src/brain/proposals";
 import { capabilities, getCapability } from "@/src/capabilities";
 import { articleInProgress } from "@/src/article-duplicates";
+import { toDomain } from "@/src/capabilities/seo-audit";
 import { getDeps } from "@/src/deps";
+import { addKeywords, removeKeyword } from "@/src/seo/positions";
 import { approvalToken } from "@/src/nodes/approval";
 import { ApprovalDecision } from "@/src/schemas";
 import { stopAudit as stopAuditRun } from "@/src/audit/run";
@@ -200,6 +202,48 @@ export async function respondToApproval(runId: string, approved: boolean, formDa
 export async function startAudit(formData: FormData) {
   const { orgId } = await requireSession();
   await startCapability(orgId, "seo-audit", { domain: String(formData.get("domain") ?? "") }, "/audits?error=invalid-domain");
+}
+
+/** Competitive analysis: look up any domain. A recent report of the same domain is shown instead of a new one. */
+export async function analyseDomain(formData: FormData) {
+  const { orgId } = await requireSession();
+  try {
+    await startCapability(orgId, "seo-domain", { domain: String(formData.get("domain") ?? "") }, "/seo/domain?error=invalid-domain");
+  } catch (err) {
+    // Compared by name: the capability may be a separately bundled copy of the module.
+    if ((err as Error)?.name === "LookupLimitReached") redirect("/seo/domain?error=daily-limit");
+    throw err;
+  }
+}
+
+/** Position tracking: add keywords to watch for a domain. */
+export async function trackKeywords(formData: FormData) {
+  const { orgId } = await requireSession();
+  const domain = toDomain(String(formData.get("domain") ?? ""));
+  const keywords = String(formData.get("keywords") ?? "")
+    .split(/[\n,]+/)
+    .slice(0, 200);
+  if (!domain || !keywords.some((k) => k.trim().length >= 2)) redirect("/seo/positions?error=invalid-input");
+  const { db, seoMaxKeywords } = getDeps();
+  const { skipped } = await db.withOrg(orgId, (tx) => addKeywords(tx, orgId, domain, keywords, seoMaxKeywords));
+  redirect(skipped ? "/seo/positions?error=limit" : "/seo/positions");
+}
+
+export async function untrackKeyword(keywordId: string) {
+  const { orgId } = await requireSession();
+  if (UUID.test(keywordId)) await getDeps().db.withOrg(orgId, (tx) => removeKeyword(tx, keywordId));
+  revalidatePath("/seo/positions");
+}
+
+/** Position tracking: check every tracked keyword now. */
+export async function checkPositions() {
+  const { orgId } = await requireSession();
+  try {
+    await startCapability(orgId, "seo-positions", {}, "/seo/positions?error=invalid-input");
+  } catch (err) {
+    if ((err as Error)?.name === "NoTrackedKeywords") redirect("/seo/positions?error=no-keywords");
+    throw err;
+  }
 }
 
 /** What the organisation sells and what to search Reddit for. Typed by a signed-in member. */

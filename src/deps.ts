@@ -8,6 +8,7 @@ import { createStubCms, type Cms } from "./tools/cms";
 import { createDataForSeoResearchTools } from "./tools/dataforseo";
 import { createStubResearchTools, type ResearchTools } from "./tools/research-tools";
 import { createThreadResearch, type ThreadResearch } from "./tools/thread-research";
+import { createDataForSeoSeoData, createStubSeoData, type SeoData } from "./tools/seo-data";
 import { createDataForSeoThreadSearch, createStubThreadSearch, type ThreadSearch } from "./tools/thread-search";
 
 export type Deps = {
@@ -20,6 +21,12 @@ export type Deps = {
   threadSearch: ThreadSearch;
   /** Recent Reddit threads from the research tool. Read-only, replaceable. */
   threadResearch: ThreadResearch;
+  /** Search data about domains and keyword positions. Read-only. */
+  seoData: SeoData;
+  /** Most paid domain lookups one organisation may start in 24 hours. */
+  seoDailyLookups: number;
+  /** Most keywords one organisation may track. Each costs a search per check. */
+  seoMaxKeywords: number;
   /** Most research searches one organisation may run in 24 hours: the source's account is shared. */
   researchDailySearches: number;
   /** The brain's cap on model cost per organisation per 7 days, across all agents. */
@@ -70,6 +77,11 @@ export function getDeps(): Deps {
             languageCode: e.MARKIE_SEO_LANGUAGE_CODE,
           })
         : createStubThreadSearch(),
+      seoData: real
+        ? createDataForSeoSeoData({ ...dataForSeo, locationCode: e.MARKIE_SEO_LOCATION_CODE, languageCode: e.MARKIE_SEO_LANGUAGE_CODE })
+        : createStubSeoData(),
+      seoDailyLookups: e.MARKIE_SEO_DAILY_LOOKUPS,
+      seoMaxKeywords: e.MARKIE_SEO_MAX_KEYWORDS,
       cms: createStubCms(e.MARKIE_STUB_CMS_DIR),
       limits: {
         maxModelSteps: e.MARKIE_MAX_MODEL_STEPS,

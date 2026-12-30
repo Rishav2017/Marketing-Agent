@@ -239,3 +239,27 @@ the profile's. The profile is still needed, because threads are rated against it
 - A real CMS: publishing still goes to the stub.
 - DataForSEO request costs are not counted in the run budget, which covers model usage only.
 - Traces go to whatever `OTEL_EXPORTER_OTLP_ENDPOINT` points at; nothing is configured locally.
+
+## SEO sections
+
+The sidebar's SEO group holds Growth Actions, Site Performance (Site Audit, Position Tracking),
+Competitive Analysis (Domain Overview, Organic Rankings, Top Pages) and Off Page (placeholders).
+
+**Competitive analysis** (`seo-domain`, `src/seo/domain.ts`). One lookup of any domain fetches its
+estimated organic traffic, the top 100 keywords it ranks for and its top 50 pages from DataForSEO
+Labs, and stores them as one `domain_reports` row that all three pages read. A finished report is
+reused for 7 days, and an organisation may start `MARKIE_SEO_DAILY_LOOKUPS` lookups a day. The
+figures are Google estimates, not measured traffic. Keywords and page addresses are text from the
+web: stored and shown, never used as instructions.
+
+**Position tracking** (`seo-positions`, `src/seo/positions.ts`). A person adds keywords for a
+domain, up to `MARKIE_SEO_MAX_KEYWORDS`. A check runs one Google search of the top 100 per keyword
+and records where the domain stands. Google returns redirect links, so the site is read from each
+result's breadcrumb; the ranking page's address is therefore not known. There is no scheduler: a
+check runs when a person asks, and the brain suggests one when the last is over a week old.
+
+**Growth Actions** (`app/(app)/seo/actions`) reads, it starts nothing: the brain's open suggestions
+for the SEO agents, the latest audit's errors and warnings, and tracked keywords at positions 4 to 20.
+
+Two brain rules build on positions: `striking-distance-article` (a keyword at 11 to 20 suggests an
+article) and `stale-positions`.

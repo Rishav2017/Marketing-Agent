@@ -47,6 +47,11 @@ const Env = z.object({
   // Most research-tool searches one organisation may run in 24 hours: the tool's account is shared by all.
   MARKIE_RESEARCH_DAILY_SEARCHES: z.coerce.number().int().min(1).default(60),
 
+  // Most paid domain lookups (competitive analysis) one organisation may start in 24 hours.
+  MARKIE_SEO_DAILY_LOOKUPS: z.coerce.number().int().min(1).default(20),
+  // Most keywords one organisation may track. Each costs one deep Google search per check.
+  MARKIE_SEO_MAX_KEYWORDS: z.coerce.number().int().min(1).max(500).default(25),
+
   // Most pages one site audit may crawl.
   MARKIE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).max(5000).default(100),
 

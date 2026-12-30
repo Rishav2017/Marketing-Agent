@@ -6,7 +6,11 @@ with a line saying who they work for.
 
 See `docs/architecture.md` for how it is built and `docs/deployment.md` for running it on a server.
 
-## Run it
+## Use it on any computer
+
+With Docker and an API key of the AI you choose: see `run-anywhere/README.md`.
+
+## Run it for development
 
     cd reach-copilot
     colima start                   # Mac only: starts the Docker engine

@@ -584,6 +584,7 @@ Still tied to Reddit, and to be solved with the second platform:
 | 2026-12-29 | A draft can be copied only once it is approved, by its publisher | the product brief section 15 lists "copy" for drafts, but copying earlier would let unapproved text be posted. The draft card says when it is possible |
 | 2026-12-29 | Organizations connect their own research tools over MCP | Google results need a paid key. One tool can stop, so it must be replaceable without a release |
 | 2026-12-30 | Automatic drafts may fetch a thread's text through a research tool, off by default | Pasting each post by hand was too slow. Approving and posting stay with a person |
+| 2026-12-30 | Any AI service with an API like OpenAI's can be chosen, besides Claude | Whoever runs the app brings their own key. One client covers them all; the output is checked the same way |
 
 ## Tests
 The `engine` fixture has the app's rights. Use `owner_engine` for work the app may not do, such

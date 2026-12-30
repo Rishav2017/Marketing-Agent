@@ -97,9 +97,15 @@ class Settings(BaseSettings):
     ai_answer_days: dict[EngineName, PositiveInt] = {EngineName.GEMINI: 30}
     voyage_api_key: SecretStr | None = None
     # claude_code uses the Claude plan of whoever runs the app, so production refuses it.
-    llm_provider: Literal["fake", "anthropic", "claude_code"] = "fake"
-    anthropic_api_key: SecretStr | None = None
-    # Used for every purpose. Empty means the provider's defaults in providers/build.py.
+    # custom is any other service with an API like OpenAI's chat completions, at llm_base_url.
+    llm_provider: Literal[
+        "fake", "anthropic", "claude_code", "openai", "gemini", "openrouter", "custom"
+    ] = "fake"
+    # The key of the chosen provider, whichever it is.
+    llm_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None  # the older name, for anthropic only
+    llm_base_url: HttpUrl | None = None
+    # Used for every purpose. Only the two ways to Claude have defaults, in providers/build.py.
     llm_model: str | None = None
     # Overrides the model for single purposes.
     llm_models: dict[Purpose, str] = {}
@@ -126,6 +132,7 @@ class Settings(BaseSettings):
         return networks
 
     @field_validator(
+        "llm_api_key",
         "anthropic_api_key",
         "serper_api_key",
         "voyage_api_key",
@@ -152,11 +159,32 @@ class Settings(BaseSettings):
     def require_keys_of_chosen_providers(self) -> Self:
         if self.search_provider == "serper" and self.serper_api_key is None:
             raise ValueError("REACH_SERPER_API_KEY must be set to use serper")
-        if self.llm_provider == "anthropic" and self.anthropic_api_key is None:
-            raise ValueError("REACH_ANTHROPIC_API_KEY must be set to use anthropic")
+        if self.llm_provider == "anthropic" and not (self.llm_api_key or self.anthropic_api_key):
+            raise ValueError("REACH_ANTHROPIC_API_KEY or REACH_LLM_API_KEY must be set")
+        if self.llm_provider in ("openai", "gemini", "openrouter") and self.llm_api_key is None:
+            raise ValueError(f"REACH_LLM_API_KEY must be set to use {self.llm_provider}")
+        if self.llm_provider in ("openai", "gemini", "openrouter", "custom") and not self.llm_model:
+            raise ValueError(f"REACH_LLM_MODEL must name a model to use {self.llm_provider}")
         if self.embedding_provider == "voyage" and self.voyage_api_key is None:
             raise ValueError("REACH_VOYAGE_API_KEY must be set to use voyage")
         return self
+
+    @model_validator(mode="after")
+    def require_a_safe_address_for_a_custom_ai(self) -> Self:
+        if self.llm_provider != "custom":
+            return self
+        address = self.llm_base_url
+        if address is None:
+            raise ValueError("REACH_LLM_BASE_URL must be set to use custom")
+        # The key and customers' texts go there. Only a model on this computer needs no https.
+        if address.scheme != "https" and address.host not in {*LOCAL_HOSTS, "host.docker.internal"}:
+            raise ValueError("REACH_LLM_BASE_URL must be an https address")
+        return self
+
+    @field_validator("llm_base_url", mode="before")
+    @classmethod
+    def an_empty_address_is_none(cls, address: object) -> object:
+        return address or None
 
     @model_validator(mode="after")
     def require_all_email_values(self) -> Self:

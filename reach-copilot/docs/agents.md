@@ -61,4 +61,5 @@ A declaration that contradicts itself is refused when the app starts.
   says. Replies get an AI check for that as well; other agents rely on the person who approves.
 - A budget holds for one attempt. A crash can lead to one more.
 - Scoring, policies, website reading and AI visibility use the AI directly, without the harness.
+  So does `set_up.py`, which only tries a new key with a fixed question.
 - Agents behind `Gate.DRAFTS` have an API (`agents/router.py`), but no page yet, and nobody is notified.

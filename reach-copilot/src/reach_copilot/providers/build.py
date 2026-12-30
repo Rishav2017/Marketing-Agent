@@ -8,6 +8,11 @@ from pydantic import SecretStr
 from redis import Redis
 
 from reach_copilot.providers.ai_engines import AIEngine, EngineName
+from reach_copilot.providers.chat_completions import (
+    SERVICES,
+    ChatCompletionsClient,
+    ChatService,
+)
 from reach_copilot.providers.claude import ClaudeClient
 from reach_copilot.providers.claude_code import ClaudeCodeClient
 from reach_copilot.providers.embeddings import EmbeddingProvider
@@ -69,14 +74,18 @@ def build_llm(settings: Settings) -> LLM:
     refuse_fake_in_production(settings, "REACH_LLM_PROVIDER", settings.llm_provider)
     client: LLMClient
     if settings.llm_provider == "anthropic":
-        client = ClaudeClient(required_key(settings.anthropic_api_key))
+        client = ClaudeClient(required_key(settings.llm_api_key or settings.anthropic_api_key))
         model, models = CLAUDE_MODEL, CLAUDE_MODELS
     elif settings.llm_provider == "claude_code":
         client = ClaudeCodeClient()
         model, models = CLAUDE_MODEL, CLAUDE_MODELS
-    else:
+    elif settings.llm_provider == "fake":
         client = FakeLLMClient()
         model, models = "fake-model", {}
+    else:
+        service = SERVICES.get(settings.llm_provider) or ChatService(str(settings.llm_base_url))
+        client = ChatCompletionsClient(service, settings.llm_api_key)
+        model, models = settings.llm_model or "", {}  # Settings refuse an empty one.
     if settings.llm_model:
         model, models = settings.llm_model, {}
     return LLM(client, default_model=model, models=models | settings.llm_models)

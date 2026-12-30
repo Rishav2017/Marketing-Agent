@@ -259,11 +259,16 @@ The app starts without real AI services, but refuses to use the fake ones in pro
 
 | Setting | Value |
 |---|---|
-| `REACH_LLM_PROVIDER` | `anthropic`, with `REACH_ANTHROPIC_API_KEY` |
+| `REACH_LLM_PROVIDER` | `anthropic`, `openai`, `gemini` or `openrouter`, with `REACH_LLM_API_KEY` |
 | `REACH_EMBEDDING_PROVIDER` | `voyage`, with `REACH_VOYAGE_API_KEY` |
 
-Claude Opus 5.6 writes, scores and checks; Claude Haiku 5.5 classifies. `REACH_LLM_MODEL` sets one
-model for everything and `REACH_LLM_MODELS` sets single purposes. Any model must support structured
+Every provider but `anthropic` also needs `REACH_LLM_MODEL`. `custom` is any other service with an API
+like OpenAI's chat completions, at `REACH_LLM_BASE_URL`. The chosen service receives thread texts and
+customers' facts, so check its terms and name it in your privacy policy. Add its prices to
+`prices.toml`, or its cost is listed as unknown.
+
+With `anthropic`, Claude Opus 5.6 writes, scores and checks; Claude Haiku 5.5 classifies.
+`REACH_LLM_MODEL` sets one model for everything and `REACH_LLM_MODELS` sets single purposes. Any model must support structured
 outputs. Claude Opus 5.6 requires that Anthropic keeps requests for 30 days, so an account with
 zero data retention must choose another model, such as `claude-opus-5-5`.
 

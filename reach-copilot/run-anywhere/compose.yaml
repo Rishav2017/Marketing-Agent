@@ -1,0 +1,138 @@
+# Runs all of Reach Copilot on one person's computer. README.md in this folder explains it.
+# For a server that other people use, take ../deploy instead.
+name: reach-copilot-anywhere
+
+x-app: &app
+  image: reach-copilot-anywhere
+  build: ..
+  restart: unless-stopped
+  env_file: &settings
+    - path: settings.env
+      required: false # the setup writes it; migrate stops everything while it is missing
+      format: raw
+  environment: &environment
+    REACH_ENVIRONMENT: development
+    REACH_WEB_URL: http://localhost:${REACH_PORT:-3000}
+    REACH_DATABASE_URL: postgresql+psycopg://reach:reach@db:5432/reach
+    REACH_REDIS_URL: redis://redis:6379/0
+    REACH_EMAIL_FOLDER: /emails
+  volumes: ["emails:/emails"]
+  # For a model that runs on this same computer.
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  healthcheck: { disable: true }
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+
+services:
+  frontend:
+    image: reach-copilot-anywhere-pages
+    build: ../frontend
+    restart: unless-stopped
+    environment:
+      REACH_BACKEND_URL: http://web:8000
+    # Only this computer can open it.
+    ports: ["127.0.0.1:${REACH_PORT:-3000}:3000"]
+    depends_on: [web]
+
+  web:
+    <<: *app
+
+  worker:
+    <<: *app
+    command: ["dramatiq", "--skip-logging", "reach_copilot.jobs.worker:setup", "--processes=1", "--threads=4"]
+
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "reach_copilot.jobs.scheduler"]
+
+  # Updates the tables each time the app starts.
+  migrate:
+    <<: *app
+    restart: "no"
+    user: "0:0" # to hand the folder for emails to the app
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$REACH_SESSION_SECRET" ]; then
+          echo "Run the setup first: docker compose run --rm setup" >&2
+          exit 1
+        fi
+        chown 10001 /emails && exec alembic upgrade head
+    depends_on: &data
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment: { POSTGRES_USER: reach, POSTGRES_PASSWORD: reach, POSTGRES_DB: reach }
+    volumes: ["db-data:/var/lib/postgresql/data"]
+    healthcheck:
+      # Over the network, because the first start uses a temporary server without it.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "reach", "-d", "reach"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  # The rest runs only when asked: docker compose run --rm NAME
+
+  setup:
+    image: reach-copilot-anywhere
+    build: ..
+    profiles: [tools]
+    user: "0:0" # to write settings.env into this folder
+    command: ["python", "-m", "reach_copilot.set_up"]
+    environment: { REACH_ENVIRONMENT: development }
+    volumes: [".:/setup"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck: { disable: true }
+
+  # Shows the newest emails, with the link that confirms an account.
+  emails:
+    <<: *app
+    profiles: [tools]
+    restart: "no"
+    user: "0:0"
+    depends_on: []
+    command:
+      - python
+      - -c
+      - |
+        import json, pathlib
+        newest = sorted(pathlib.Path("/emails").glob("*.json"))[-3:]
+        for mail in map(json.loads, (path.read_text() for path in newest)):
+            print("To:", mail["to"], "| Subject:", mail["subject"], "\n\n" + mail["body"], "\n" + "-" * 60)
+        print("Newest last." if newest else "No emails yet.")
+
+  save: &move
+    image: pgvector/pgvector:pg17
+    profiles: [tools]
+    environment: { PGHOST: db, PGUSER: reach, PGPASSWORD: reach }
+    volumes: ["./moving:/moving"]
+    entrypoint: ["bash", "/move.sh", "save"]
+    configs: [{ source: move, target: /move.sh }]
+    depends_on: { db: { condition: service_healthy } }
+
+  load:
+    <<: *move
+    entrypoint: ["bash", "/move.sh", "load"]
+
+configs:
+  move: { file: ./move.sh }
+
+volumes:
+  db-data:
+  redis-data:
+  emails:

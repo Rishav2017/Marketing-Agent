@@ -1,4 +1,5 @@
-import { signOut } from "@/app/actions";
+import { cookies } from "next/headers";
+import { THEME_COOKIE, readTheme } from "@/app/theme";
 import { Icon } from "@/app/ui";
 import { requireSession } from "@/src/auth";
 import { loadChat } from "@/src/brain/chat";
@@ -6,6 +7,7 @@ import { capabilities } from "@/src/capabilities";
 import { getDeps } from "@/src/deps";
 import { ChatPanel } from "./chat-panel";
 import { NavLink } from "./nav-link";
+import { SettingsMenu } from "./settings-menu";
 
 /** Where each agent's channel opens. An agent without an entry is listed by its title, unlinked. */
 const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" }> = {
@@ -17,6 +19,7 @@ const ORDER = Object.keys(CHANNELS);
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
+  const theme = readTheme((await cookies()).get(THEME_COOKIE)?.value);
   const { todo, messages } = await getDeps().db.withOrg(session.orgId, async (tx) => {
     const [{ n }] = await tx.query<{ n: number }>(
       `select (select count(*) from brain_proposals where status = 'proposed')::int
@@ -70,15 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             );
           })}
         </nav>
-        <form action={signOut} className="user">
-          <span className="avatar">{session.email.slice(0, 1).toUpperCase()}</span>
-          <span className="user-email" title={session.email}>
-            {session.email}
-          </span>
-          <button className="icon-btn" title="Sign out" aria-label="Sign out">
-            <Icon name="out" />
-          </button>
-        </form>
+        <SettingsMenu email={session.email} initialTheme={theme} />
       </aside>
       <main className="content">{children}</main>
       <ChatPanel initial={messages.map((m) => ({ id: m.id, role: m.role, content: m.content, proposalId: m.proposalId }))} />

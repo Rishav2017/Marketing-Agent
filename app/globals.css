@@ -1,5 +1,5 @@
 :root {
-  /* Dark is the product's look. The light values stay for a later switch. */
+  /* Dark unless the person picks another look in Settings (data-theme on <html>). */
   color-scheme: dark;
   --fg: light-dark(#101828, #f4f4f5);
   --muted: light-dark(#667085, #a1a1aa);
@@ -21,6 +21,8 @@
   --work-bg: light-dark(#eff4ff, #131f3d);
   --radius: 12px;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="system"] { color-scheme: light dark; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); -webkit-font-smoothing: antialiased; }
 a { color: var(--accent); text-decoration: none; }
@@ -51,8 +53,17 @@ p { margin: 8px 0; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--fg); font-weight: 500; }
 .nav-item:hover { background: var(--soft); text-decoration: none; }
 .nav-item.active { background: var(--soft); color: var(--fg); }
-.user { display: flex; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
-.user-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.settings { position: relative; padding-top: 12px; border-top: 1px solid var(--line); }
+button.settings-btn { width: 100%; justify-content: flex-start; border: 0; background: none; }
+button.settings-btn:hover, button.settings-btn[aria-expanded="true"] { background: var(--soft); }
+.settings-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; display: grid; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
+.settings-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.settings-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.theme-seg button { justify-self: stretch; padding: 6px 4px; border: 0; background: none; color: var(--muted); font-size: 13px; }
+.theme-seg button.on { background: var(--soft); color: var(--fg); }
+button.settings-item { width: 100%; justify-content: flex-start; gap: 10px; padding: 8px 6px; border: 0; background: none; color: var(--fg); font-weight: 500; }
+button.settings-item:hover { background: var(--soft); }
 .avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .avatar.soft { background: var(--soft); color: var(--muted); }
 .content { padding: 32px 36px 80px; max-width: 1240px; width: 100%; display: grid; gap: 20px; align-content: start; }

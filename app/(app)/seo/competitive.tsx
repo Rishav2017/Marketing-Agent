@@ -83,16 +83,6 @@ export function CompetitiveShell({
         )}
       </section>
 
-      {report && (
-        <nav className="tabs" aria-label="View">
-          {VIEWS.map((v) => (
-            <Link key={v.key} href={`/seo/${v.key}?d=${report.domain}`} className={`tab${v.key === view ? " active" : ""}`} aria-current={v.key === view ? "page" : undefined}>
-              {v.label}
-            </Link>
-          ))}
-        </nav>
-      )}
-
       {!report && <p className="card empty">No domain analysed yet. Enter one above to start.</p>}
       {working && (
         <section className="card">

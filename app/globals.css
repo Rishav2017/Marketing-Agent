@@ -294,6 +294,20 @@ details.fold > summary span { font-size: 14px; font-weight: 400; }
 .card:has(> table) { overflow-x: auto; }
 .content { min-width: 0; }
 
+/* The SEO area's own menu */
+.seo-nav { display: grid; gap: 14px; }
+.seo-sections { display: flex; flex-wrap: wrap; gap: 4px 28px; border-bottom: 1px solid var(--line); }
+.seo-sections a { padding: 4px 0 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; }
+.seo-sections a:hover { color: var(--fg); text-decoration: none; }
+.seo-sections a.active { color: var(--fg); border-bottom-color: var(--fg); }
+
+.grid.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 960px) { .grid.even { grid-template-columns: 1fr; } }
+.dash-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.dash-facts div { display: grid; gap: 2px; }
+.dash-facts strong { font-size: 28px; font-weight: 600; line-height: 1.1; }
+.today-text .chip { margin-right: 6px; vertical-align: 1px; }
+
 /* SEO tables */
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cell-url { display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

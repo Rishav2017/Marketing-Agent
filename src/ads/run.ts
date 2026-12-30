@@ -27,9 +27,25 @@ export type PlanRow = {
   negatives: string[];
   error: string | null;
   decided_by: string | null;
+  decided_at: Date | null;
   created_at: Date;
+  /** Sending to Google Ads (stage 2). */
+  country: string;
+  max_cpc: string | null;
+  checked_at: Date | null;
+  checked_customer: string | null;
+  check_error: string | null;
+  send_status: "sending" | "sent" | "unconfirmed" | null;
+  sent_via: "api" | "practice" | null;
+  sent_by: string | null;
+  sent_at: Date | null;
+  send_error: string | null;
+  remote_campaign: string | null;
+  remote_customer: string | null;
+  remote_account_name: string | null;
 };
-export const PLAN_COLUMNS = `id, status, review, page_url, offer, conversion, daily_budget, match_type, campaign_name, seeds, keywords, negatives, error, decided_by, created_at`;
+export const PLAN_COLUMNS = `id, status, review, page_url, offer, conversion, daily_budget, match_type, campaign_name, seeds, keywords, negatives, error, decided_by, decided_at, created_at,
+  country, max_cpc, checked_at, checked_customer, check_error, send_status, sent_via, sent_by, sent_at, send_error, remote_campaign, remote_customer, remote_account_name`;
 export type GroupRow = { id: string; plan_id: string; position: number; name: string; keywords: KeywordIdea[]; headlines: string[]; descriptions: string[]; checks: string[]; edited: boolean };
 export const GROUP_COLUMNS = `id, plan_id, position, name, keywords, headlines, descriptions, checks, edited`;
 

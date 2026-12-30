@@ -20,6 +20,11 @@ import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
 import { env } from "@/src/env";
+import { isCountry } from "@/src/ads/google/campaign";
+import { chooseAccount, removeConnection as removeAdsConnection } from "@/src/ads/google/connect";
+import { googleAdsSettings } from "@/src/ads/google/oauth";
+import { checkPlan, sendPlan, settleSend } from "@/src/ads/google/send";
+import { adsSender } from "@/src/ads/google/sender";
 import { removeGroup, removeKeyword as removeGroupKeyword, saveGroupText, setPlanReview } from "@/src/ads/run";
 import { facebookSettings } from "@/src/facebook/oauth";
 import { choosePage } from "@/src/facebook/publish";
@@ -612,4 +617,61 @@ export async function setAdPlanReview(planId: string, review: string) {
   const outcome = await getDeps().db.withOrg(orgId, (tx) => setPlanReview(tx, planId, review, email));
   revalidatePath("/", "layout");
   redirect(outcome === "ok" ? `/ads?plan=${planId}&done=${review}` : `/ads?plan=${planId}&error=invalid-input`);
+}
+
+/** Ads: use one of the Google Ads accounts offered after the sign-in. */
+export async function chooseGoogleAdsAccount(formData: FormData) {
+  const { orgId } = await requireSession();
+  const accountId = String(formData.get("accountId") ?? "");
+  const outcome = /^\d{1,12}$/.test(accountId) ? await getDeps().db.withOrg(orgId, (tx) => chooseAccount(tx, accountId)) : "not-found";
+  revalidatePath("/ads");
+  redirect(outcome === "connected" ? "/ads?done=connected" : "/ads?error=invalid-input");
+}
+
+/** Ads: forget the Google Ads sign-in. Campaigns already created stay in Google Ads. */
+export async function disconnectGoogleAds() {
+  const { orgId } = await requireSession();
+  const settings = googleAdsSettings();
+  if (!settings) redirect("/ads?error=not-configured");
+  await removeAdsConnection(getDeps().db, settings.practice ? null : settings.oauth, settings.encryptionKey, orgId);
+  revalidatePath("/ads");
+  redirect("/ads?done=disconnected");
+}
+
+/** Ads: ask Google Ads to check an approved plan. Nothing is created. */
+export async function checkAdPlan(planId: string, formData: FormData) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(planId)) redirect("/ads?error=invalid-input");
+  const to = (q: string) => `/ads?plan=${planId}&${q}`;
+  const country = formData.get("country");
+  const typed = String(formData.get("maxCpc") ?? "").trim();
+  const maxCpc = typed === "" ? null : Math.round(Number(typed) * 100) / 100;
+  if (!isCountry(country) || (maxCpc !== null && !(maxCpc >= 0.01 && maxCpc <= 1000))) redirect(to("error=invalid-input"));
+  const sender = adsSender();
+  if (!sender) redirect(to("error=not-configured"));
+  const outcome = await checkPlan(sender.ctx, orgId, planId, { country, maxCpc });
+  revalidatePath("/ads");
+  redirect(outcome === "ok" ? to("done=checked") : to(`error=${{ "not-found": "send-not-ready", "not-connected": "send-not-connected", expired: "send-expired", refused: "check-refused" }[outcome]}`));
+}
+
+/** Ads: create the approved, checked plan in Google Ads as a paused campaign. Once only. */
+export async function sendAdPlan(planId: string) {
+  const { orgId, email } = await requireSession();
+  if (!UUID.test(planId)) redirect("/ads?error=invalid-input");
+  const to = (q: string) => `/ads?plan=${planId}&${q}`;
+  const sender = adsSender();
+  if (!sender) redirect(to("error=not-configured"));
+  const outcome = await sendPlan(sender.ctx, { orgId, email }, planId);
+  revalidatePath("/ads");
+  const errors = { "not-ready": "send-not-ready", "not-connected": "send-not-connected", expired: "send-expired", "daily-cap": "send-cap", refused: "send-refused", unconfirmed: "send-unconfirmed" };
+  redirect(outcome === "sent" ? to("done=sent") : to(`error=${errors[outcome]}`));
+}
+
+/** Ads: after an unclear answer from Google, a person says whether the campaign is in Google Ads. */
+export async function settleAdPlan(planId: string, outcome: string) {
+  const { orgId } = await requireSession();
+  if (!UUID.test(planId) || (outcome !== "sent" && outcome !== "not-sent")) redirect("/ads?error=invalid-input");
+  const result = await getDeps().db.withOrg(orgId, (tx) => settleSend(tx, planId, outcome));
+  revalidatePath("/ads");
+  redirect(result === "ok" ? `/ads?plan=${planId}&done=settled` : `/ads?plan=${planId}&error=invalid-input`);
 }

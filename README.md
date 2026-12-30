@@ -348,8 +348,37 @@ other agent's (`node_runs.ad_plan_id`).
 Not proven: the file has not been imported into Google Ads Editor. Its column names are from Google's
 help page; the match-type values "Phrase" and "Exact" and the "Ad type" column are not listed there.
 
-Not built: connecting Google Ads and creating the paused campaign there (needs a Google Ads developer
-token), Meta ads and images, and performance reporting.
+### Sending a plan to Google Ads
+
+An organisation can connect one Google Ads account and create an approved plan there as a paused
+campaign. Markie has no way to switch a campaign on, change one, or change a budget.
+
+1. **Connect**: Google's own sign-in, asking for the Google Ads permission only. One account is
+   connected at once; with several (or a manager account's clients) the person chooses. The sign-in
+   is stored encrypted and is the only credential kept. Disconnecting deletes it and asks Google to
+   revoke it.
+2. **Check**: on an approved plan the person picks a country and, optionally, the most to pay for a
+   click. Google Ads validates the whole request (`validateOnly`) and creates nothing.
+3. **Confirm**: the page shows the account, campaign name, daily budget and currency, country, bidding
+   and the EU political advertising declaration ("none") that will be sent.
+4. **Create**: one request with the budget, campaign, country, excluded words, ad groups, keywords and
+   ads, everything `PAUSED`, Google Search only, Maximize clicks. Google creates all of it or none.
+
+Sending needs a check that passed after the approval and for the account now connected; any edit
+takes the approval back. A plan is claimed before it is sent, so it goes out once. A clear refusal
+puts it back with Google's reason. No clear answer leaves it "unconfirmed": Markie never sends it
+again, and a person says whether the campaign is in Google Ads. Up to `MARKIE_ADS_DAILY_SENDS` a day.
+
+Setup: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (the same Google app as Search Console), the Google
+Ads API enabled on that Cloud project, and `/connect/google-ads/callback` as a redirect address. A new
+project may use test accounts only; real accounts need Google's "Explorer" access, applied for in the
+Cloud Console. `MARKIE_GOOGLE_ADS_PRACTICE=true` simulates all of it and sends nothing.
+
+Not proven: no request has been made to the real Google Ads API. The request shape is from Google's
+REST documentation. The click-price ceiling (`targetSpend.cpcBidCeilingMicros`) and the country ids
+are the least certain parts; the check step will show a refusal before anything is created.
+
+Not built: Meta ads and images, and performance reporting.
 
 ## SEO sections
 

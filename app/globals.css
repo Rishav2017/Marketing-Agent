@@ -331,6 +331,16 @@ details.fold > summary span { font-size: 14px; font-weight: 400; }
 .ads-edit { display: grid; gap: 12px; }
 .ads-edit label { display: grid; gap: 6px; }
 .ads-edit textarea { font-size: 14px; line-height: 1.6; resize: vertical; }
+.ads-accounts { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
+.ads-accounts label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.ads-send { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; justify-items: start; }
+.ads-send p { margin: 0; }
+.ads-send .post-alert { justify-self: stretch; }
+.ads-confirm { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin: 0; font-size: 14px; }
+.ads-confirm dt { color: var(--muted); }
+.ads-confirm dd { margin: 0; }
+.ads-check { align-items: flex-end; margin-top: 12px; }
+.ads-check select, .ads-check input { height: 36px; }
 .ads-steps { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; }
 
 /* LinkedIn */

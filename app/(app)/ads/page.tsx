@@ -1,7 +1,10 @@
 import Link from "next/link";
-import { removeAdGroup, removeAdKeyword, saveAdGroup, setAdPlanReview, startAdsPlan } from "@/app/actions";
+import { checkAdPlan, chooseGoogleAdsAccount, disconnectGoogleAds, removeAdGroup, removeAdKeyword, saveAdGroup, sendAdPlan, setAdPlanReview, settleAdPlan, startAdsPlan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { ago, PageHeader } from "@/app/ui";
+import { COUNTRIES, isCountry } from "@/src/ads/google/campaign";
+import { getConnection, showAccountId } from "@/src/ads/google/connect";
+import { googleAdsSettings } from "@/src/ads/google/oauth";
 import { adLength, DESCRIPTION_MAX, DESCRIPTIONS, HEADLINE_MAX, HEADLINES, MATCH_LABELS, MATCH_TYPES } from "@/src/ads/limits";
 import { estimateClicks, loadPlanWithGroups, plansToday, type PlanRow } from "@/src/ads/run";
 import { requireSession } from "@/src/auth";
@@ -21,12 +24,36 @@ const ERRORS: Record<string, string> = {
   "headline-count": `An ad needs ${HEADLINES.min} to ${HEADLINES.max} different headlines. Nothing was saved.`,
   "description-count": `An ad needs ${DESCRIPTIONS.min} to ${DESCRIPTIONS.max} different descriptions. Nothing was saved.`,
   last: "That is the last one, so it stays. A plan needs at least one ad group with one keyword.",
+  "not-configured": "Sending to Google Ads is not set up on this server yet. The file download still works.",
+  "connect-denied": "Google Ads was not connected: the sign-in was cancelled.",
+  "connect-state": "Google Ads was not connected: the sign-in did not come back to the browser it started in. Try again.",
+  "connect-failed": "Google Ads was not connected: Google did not complete the sign-in. Try again.",
+  "connect-no-accounts": "That Google sign-in has no active Google Ads account to use. Sign in with the Google account that manages your ads.",
+  "connect-test-only": "Google has not yet allowed this app to use real Google Ads accounts, only test accounts. Sign in with a test account, or ask whoever runs this server to apply for access.",
+  "send-not-connected": "Connect Google Ads first.",
+  "send-expired": "Google no longer accepts the saved sign-in. Connect Google Ads again. Nothing was created.",
+  "send-not-ready": "This plan is not ready to send: it has to be approved, then checked with Google Ads, with no changes in between.",
+  "send-cap": "You have sent today’s campaigns to Google Ads. More are available tomorrow.",
+  "check-refused": "Google Ads found a problem with this plan. Nothing was created. Its reason is shown on the plan.",
+  "send-refused": "Google Ads refused the campaign. Nothing was created. Its reason is shown on the plan.",
+  "send-unconfirmed": "Google Ads gave no clear answer, so the campaign may or may not exist. Look in Google Ads, then say which it was on the plan.",
 };
 const DONE: Record<string, string> = {
   saved: "Saved. The plan is back in draft: approve it again when you are happy with it.",
   removed: "Removed. The plan is back in draft.",
   approved: "Approved. You can now download the file for Google Ads.",
   draft: "Back in draft.",
+  connected: "Google Ads is connected.",
+  "choose-account": "Signed in. Choose the Google Ads account to use.",
+  disconnected: "Google Ads is disconnected. Campaigns already created stay in Google Ads.",
+  checked: "Google Ads checked the plan and found no problems. Nothing has been created yet.",
+  sent: "The campaign is created, paused. It spends nothing until you switch it on in Google Ads.",
+  settled: "Noted.",
+};
+const PRACTICE_DONE: Record<string, string> = {
+  connected: "A practice account is connected. Nothing here reaches Google Ads.",
+  checked: "Practice check passed. Google was not asked, and nothing has been created.",
+  sent: "Practice send recorded. Nothing was created in Google Ads.",
 };
 const STEP: Record<string, string> = { queued: "Starting…", researching: "Looking up what people search for and what a click costs…", writing: "Sorting keywords into ad groups and writing the ads…" };
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -41,7 +68,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       `select id, status, review, page_url, campaign_name, error, created_at from ad_plans order by created_at desc limit 10`,
     );
     const wanted = params.plan && UUID.test(params.plan) ? params.plan : plans.find((p) => p.status === "completed")?.id;
-    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadPlanWithGroups(tx, wanted) : null };
+    return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadPlanWithGroups(tx, wanted) : null, conn: await getConnection(tx) };
   });
 
   const running = d.plans.find((p) => ["queued", "researching", "writing"].includes(p.status));
@@ -50,7 +77,14 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const back = open ? `/ads?plan=${open.plan.id}` : "/ads";
   const estimate = open ? estimateClicks(Number(open.plan.daily_budget), open.groups) : null;
   const keywordCount = open?.groups.reduce((n, g) => n + g.keywords.length, 0) ?? 0;
+  const done = { ...DONE, ...(d.conn?.state === "connected" && d.conn.practice ? PRACTICE_DONE : {}) };
   const flagged = open?.groups.filter((g) => g.checks.length > 0).length ?? 0;
+  const google = googleAdsSettings();
+  // A practice connection counts only in practice mode, and a real one only outside it.
+  const conn = d.conn?.state === "connected" && google && d.conn.practice === google.practice ? d.conn : null;
+  const plan = open?.plan;
+  const checked = Boolean(plan && conn && plan.checked_at && plan.decided_at && plan.checked_at >= plan.decided_at && plan.checked_customer === conn.accountId);
+  const country = plan && isCountry(plan.country) ? plan.country : "US";
 
   return (
     <>
@@ -58,11 +92,11 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       <PageHeader
         crumbs={[{ label: "Ads" }]}
         title="Ads"
-        sub="Google Search campaign plans: keywords, ad groups and ad text for one page. You review and approve, then import the plan into Google Ads yourself. Markie touches no ad account and spends nothing."
+        sub="Google Search campaign plans: keywords, ad groups and ad text for one page. You review and approve, then create the plan in your Google Ads account as a paused campaign, or download it. Markie never switches a campaign on and spends nothing."
       />
 
       {params.error && ERRORS[params.error] && <p className="card warn">{ERRORS[params.error]}</p>}
-      {!params.error && params.done && DONE[params.done] && <p className="card ok-note">{DONE[params.done]}</p>}
+      {!params.error && params.done && done[params.done] && <p className="card ok-note">{done[params.done]}</p>}
 
       {!d.source ? (
         <section className="card cta">
@@ -120,6 +154,54 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           </form>
         </section>
       )}
+
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>Google Ads account</h2>
+            <span className="muted small">
+              {!google
+                ? "Not set up on this server yet. You can still download a plan and import it yourself."
+                : d.conn?.state === "choosing"
+                  ? "Signed in. Choose the account campaigns should be created in."
+                  : conn
+                    ? `${conn.accountName}${conn.practice ? "" : ` · ${showAccountId(conn.accountId)}`}${conn.currency ? ` · ${conn.currency}` : ""} · connected ${ago(conn.connectedAt)}`
+                    : "Connect to create an approved plan in your account as a paused campaign. Markie cannot switch a campaign on."}
+            </span>
+          </div>
+          {google && (
+            <div className="row">
+              {conn?.practice && <span className="chip medium">Practice, not Google Ads</span>}
+              {conn?.test && <span className="chip">Test account</span>}
+              {(!conn || conn.invalid) && d.conn?.state !== "choosing" && (
+                <a className="button" href="/connect/google-ads">
+                  {conn?.invalid ? "Connect again" : google.practice ? "Connect (practice)" : "Connect Google Ads"}
+                </a>
+              )}
+              {d.conn && (
+                <form action={disconnectGoogleAds}>
+                  <button className="mini quiet">{d.conn.state === "choosing" ? "Cancel" : "Disconnect"}</button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+        {conn?.invalid && <p className="post-alert">Google no longer accepts the saved sign-in. Connect again to check or send a plan.</p>}
+        {google && d.conn?.state === "choosing" && (
+          <form action={chooseGoogleAdsAccount} className="ads-accounts">
+            {d.conn.choices.map((c, i) => (
+              <label key={c.id}>
+                <input type="radio" name="accountId" value={c.id} defaultChecked={i === 0} />
+                <span>
+                  {c.name} <span className="muted small">· {showAccountId(c.id)}{c.currency ? ` · ${c.currency}` : ""}{c.test ? " · test account" : ""}</span>
+                </span>
+              </label>
+            ))}
+            <button className="mini">Use this account</button>
+          </form>
+        )}
+      </section>
 
       {running && (
         <section className="card">
@@ -188,6 +270,111 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
               <p className="post-alert">
                 {flagged} ad {flagged === 1 ? "group has" : "groups have"} something to check before you approve. It is marked below.
               </p>
+            )}
+
+            {plan && plan.send_status === "sent" && (
+              <div className="ads-send done">
+                <strong>{plan.sent_via === "practice" ? "Practice send: nothing is in Google Ads" : "Created in Google Ads, paused"}</strong>
+                <p className="small muted">
+                  {plan.sent_at ? ago(plan.sent_at) : ""} by {plan.sent_by ?? "you"}
+                  {plan.sent_via === "api" && plan.remote_account_name ? ` in ${plan.remote_account_name} (${showAccountId(plan.remote_customer ?? "")})` : ""}
+                  {plan.remote_campaign ? ` · campaign id ${plan.remote_campaign.split("/").pop()}` : ""}.{" "}
+                  {plan.sent_via === "api" && "It spends nothing until you switch it on in Google Ads. Changes made here do not change it there."}
+                </p>
+                {plan.sent_via === "api" && (
+                  <a className="button" href="https://ads.google.com/" target="_blank" rel="noopener noreferrer">
+                    Open Google Ads
+                  </a>
+                )}
+              </div>
+            )}
+            {plan && plan.send_status === "sending" && <p className="ads-send small muted">Sending to Google Ads…</p>}
+            {plan && plan.send_status === "unconfirmed" && (
+              <div className="ads-send">
+                <p className="post-alert">
+                  Google Ads gave no clear answer{plan.send_error ? ` (${plan.send_error})` : ""}. The campaign “{plan.campaign_name}” may or may not exist
+                  {plan.remote_account_name ? ` in ${plan.remote_account_name}` : ""}. Markie will not send it again. Look in Google Ads, then say which it was.
+                </p>
+                <div className="row start">
+                  <form action={settleAdPlan.bind(null, plan.id, "sent")}>
+                    <button className="mini">It is in Google Ads</button>
+                  </form>
+                  <form action={settleAdPlan.bind(null, plan.id, "not-sent")}>
+                    <button className="mini">It is not there</button>
+                  </form>
+                </div>
+              </div>
+            )}
+            {plan && plan.review === "approved" && !plan.send_status && google && (
+              <div className="ads-send">
+                <strong>Create it in Google Ads</strong>
+                {(plan.send_error || plan.check_error) && <p className="post-alert">Google Ads said: {plan.send_error ?? plan.check_error}</p>}
+                {!conn || conn.invalid ? (
+                  <p className="small muted">Connect a Google Ads account above to create this plan there as a paused campaign.</p>
+                ) : checked ? (
+                  <>
+                    <p className="small muted">
+                      {conn.practice ? "Practice check passed (Google was not asked). This is what would be created:" : "Google Ads checked this plan and found no problems. This is what will be created:"}
+                    </p>
+                    <dl className="ads-confirm">
+                      <dt>Account</dt>
+                      <dd>
+                        {conn.practice ? `${conn.accountName}: nothing is sent to Google` : `${conn.accountName} (${showAccountId(conn.accountId)})`}
+                      </dd>
+                      <dt>Campaign</dt>
+                      <dd>{plan.campaign_name}, Google Search only</dd>
+                      <dt>Daily budget</dt>
+                      <dd>
+                        {money(Number(plan.daily_budget))} {conn.currency}
+                      </dd>
+                      <dt>Shown in</dt>
+                      <dd>{COUNTRIES[country].name}</dd>
+                      <dt>Bidding</dt>
+                      <dd>Maximize clicks{plan.max_cpc ? `, at most ${money(Number(plan.max_cpc))} ${conn.currency} a click` : ", no limit on the price of a click"}</dd>
+                      <dt>Contents</dt>
+                      <dd>
+                        {open!.groups.length} ad groups, {keywordCount} keywords, {open!.groups.length} ads, {plan.negatives.length} excluded words
+                      </dd>
+                      <dt>Declaration</dt>
+                      <dd>Sent to Google as containing no EU political advertising</dd>
+                      <dt>Status</dt>
+                      <dd>Everything is created paused. You switch it on in Google Ads.</dd>
+                    </dl>
+                    <div className="row start">
+                      <form action={sendAdPlan.bind(null, plan.id)}>
+                        <button>{conn.practice ? "Create paused campaign (practice)" : "Create paused campaign"}</button>
+                      </form>
+                    </div>
+                  </>
+                ) : (
+                  <p className="small muted">
+                    {conn.practice ? "Practice mode: the check and the send are simulated. Nothing reaches Google." : "First Google Ads checks the whole plan without creating anything. You confirm on the next step."}
+                  </p>
+                )}
+                {conn && !conn.invalid && (
+                  <details className="replied" open={!checked}>
+                    <summary className="mini">{checked ? "Change these settings" : "Campaign settings"}</summary>
+                    <form action={checkAdPlan.bind(null, plan.id)} className="li-row ads-check">
+                      <label className="li-field">
+                        <span className="small muted">Show the ads in</span>
+                        <select name="country" defaultValue={country}>
+                          {Object.entries(COUNTRIES).map(([code, c]) => (
+                            <option key={code} value={code}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="li-field">
+                        <span className="small muted">Most to pay for one click{conn.currency ? `, in ${conn.currency}` : ""} (optional)</span>
+                        <input name="maxCpc" type="number" min={0.01} max={1000} step="0.01" defaultValue={plan.max_cpc ?? ""} placeholder="No limit" />
+                      </label>
+                      <button className="mini">{conn.practice ? "Check (practice)" : "Check with Google Ads"}</button>
+                    </form>
+                    <p className="small muted">The searches and click prices above are for the United States, whichever country you choose.</p>
+                  </details>
+                )}
+              </div>
             )}
             {open.plan.negatives.length > 0 && (
               <p className="small muted ads-negatives">
@@ -298,7 +485,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           ))}
 
           <section className="card">
-            <h2>Getting it into Google Ads</h2>
+            <h2>Or import the file yourself</h2>
             <ol className="ads-steps small">
               <li>Approve the plan, then download the file.</li>
               <li>Open Google Ads Editor (Google’s free desktop app) and choose Account, Import, From file.</li>

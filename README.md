@@ -378,7 +378,28 @@ Not proven: no request has been made to the real Google Ads API. The request sha
 REST documentation. The click-price ceiling (`targetSpend.cpcBidCeilingMicros`) and the country ids
 are the least certain parts; the check step will show a refusal before anything is created.
 
-Not built: Meta ads and images, and performance reporting.
+## Meta ads plans (Facebook and Instagram)
+
+Part A of Meta ads: the plan only. No Meta ad account is connected and nothing is sent anywhere.
+It lives under Ads > Facebook and Instagram, and shares `ad_plans` (column `network`) and the daily
+allowance of plans with the Google Search plans.
+
+1. **Ask**: the page, what it offers, what a visitor should do, a daily budget, a country and the
+   button under the ad (one of Meta's call-to-action types). No EU countries yet: Meta requires
+   `dsa_payor` and `dsa_beneficiary` for ads shown there, which Markie does not ask for.
+2. **Write** (one model call): the ad's text in up to 3 variations. Code holds them to the lengths the
+   Meta Ads Guide recommends for a feed image ad (primary text 50 to 150 characters, headline 27): a
+   variation that does not fit is dropped.
+3. **Image**: a person uploads one JPG or PNG per plan (Markie makes no images). Its type and size are
+   read from the file's own bytes; at least 600 pixels wide, up to 8 MB (Markie's ceiling; Meta allows
+   30 MB), with a note when it is not the recommended 4:5. It is stored in the database under the
+   organisation's row-level security and served back only to that organisation. The upload is a Route
+   Handler because Next.js limits a Server Action's body to 1 MB by default.
+4. **Review**: the same rule-based warnings as Search ads, a rough feed preview, edits within Markie's
+   own ceilings. Approving needs an image. Any edit or new image takes the approval back.
+
+Not built: connecting a Meta ad account and creating the paused campaign there (part B), AI-made
+images, video and carousels, conversion tracking, and performance reporting.
 
 ## SEO sections
 

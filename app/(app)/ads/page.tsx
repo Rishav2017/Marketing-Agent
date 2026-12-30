@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { checkAdPlan, chooseGoogleAdsAccount, disconnectGoogleAds, removeAdGroup, removeAdKeyword, saveAdGroup, sendAdPlan, setAdPlanReview, settleAdPlan, startAdsPlan } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
+import { AdsTabs } from "./tabs";
 import { ago, PageHeader } from "@/app/ui";
 import { COUNTRIES, isCountry } from "@/src/ads/google/campaign";
 import { getConnection, showAccountId } from "@/src/ads/google/connect";
@@ -65,7 +66,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
 
   const d = await getDeps().db.withOrg(orgId, async (tx) => {
     const plans = await tx.query<Pick<PlanRow, "id" | "status" | "review" | "page_url" | "campaign_name" | "error" | "created_at">>(
-      `select id, status, review, page_url, campaign_name, error, created_at from ad_plans order by created_at desc limit 10`,
+      `select id, status, review, page_url, campaign_name, error, created_at from ad_plans where network = 'google' order by created_at desc limit 10`,
     );
     const wanted = params.plan && UUID.test(params.plan) ? params.plan : plans.find((p) => p.status === "completed")?.id;
     return { source: await loadSource(tx), used: await plansToday(tx), plans, open: wanted ? await loadPlanWithGroups(tx, wanted) : null, conn: await getConnection(tx) };
@@ -94,6 +95,8 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         title="Ads"
         sub="Google Search campaign plans: keywords, ad groups and ad text for one page. You review and approve, then create the plan in your Google Ads account as a paused campaign, or download it. Markie never switches a campaign on and spends nothing."
       />
+
+      <AdsTabs active="search" />
 
       {params.error && ERRORS[params.error] && <p className="card warn">{ERRORS[params.error]}</p>}
       {!params.error && params.done && done[params.done] && <p className="card ok-note">{done[params.done]}</p>}

@@ -29,6 +29,9 @@ export type PlanRow = {
   decided_by: string | null;
   decided_at: Date | null;
   created_at: Date;
+  network: "google" | "meta";
+  /** Meta plans: the button under the ad. */
+  cta: string | null;
   /** Sending to Google Ads (stage 2). */
   country: string;
   max_cpc: string | null;
@@ -44,7 +47,7 @@ export type PlanRow = {
   remote_customer: string | null;
   remote_account_name: string | null;
 };
-export const PLAN_COLUMNS = `id, status, review, page_url, offer, conversion, daily_budget, match_type, campaign_name, seeds, keywords, negatives, error, decided_by, decided_at, created_at,
+export const PLAN_COLUMNS = `id, status, review, page_url, offer, conversion, daily_budget, match_type, campaign_name, seeds, keywords, negatives, error, decided_by, decided_at, created_at, network, cta,
   country, max_cpc, checked_at, checked_customer, check_error, send_status, sent_via, sent_by, sent_at, send_error, remote_campaign, remote_customer, remote_account_name`;
 export type GroupRow = { id: string; plan_id: string; position: number; name: string; keywords: KeywordIdea[]; headlines: string[]; descriptions: string[]; checks: string[]; edited: boolean };
 export const GROUP_COLUMNS = `id, plan_id, position, name, keywords, headlines, descriptions, checks, edited`;
@@ -211,7 +214,7 @@ export async function setPlanReview(tx: Tx, planId: string, review: "draft" | "a
 }
 
 export async function loadPlanWithGroups(tx: Tx, planId: string): Promise<{ plan: PlanRow; groups: GroupRow[] } | null> {
-  const [plan] = await tx.query<PlanRow>(`select ${PLAN_COLUMNS} from ad_plans where id = $1`, [planId]);
+  const [plan] = await tx.query<PlanRow>(`select ${PLAN_COLUMNS} from ad_plans where id = $1 and network = 'google'`, [planId]);
   if (!plan) return null;
   return { plan, groups: await tx.query<GroupRow>(`select ${GROUP_COLUMNS} from ad_groups where plan_id = $1 order by position`, [planId]) };
 }

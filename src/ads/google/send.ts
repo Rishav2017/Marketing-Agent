@@ -48,7 +48,7 @@ export async function checkPlan(ctx: SendCtx, orgId: string, planId: string, set
     if (typeof conn === "string") return conn;
     const [plan] = await tx.query<PlanRow>(
       `update ad_plans set country = $2, max_cpc = $3, checked_at = null, checked_customer = null, check_error = null, send_error = null, updated_at = now()
-        where id = $1 and status = 'completed' and review = 'approved' and send_status is null
+        where id = $1 and network = 'google' and status = 'completed' and review = 'approved' and send_status is null
         returning ${PLAN_COLUMNS}`,
       [planId, settings.country, settings.maxCpc],
     );
@@ -96,7 +96,7 @@ export async function sendPlan(ctx: SendCtx, who: { orgId: string; email: string
     const [plan] = await tx.query<PlanRow>(
       `update ad_plans
           set send_status = 'sending', sent_via = $4, sent_by = $2, send_started_at = $3, send_error = null, updated_at = now()
-        where id = $1 and status = 'completed' and review = 'approved' and send_status is null
+        where id = $1 and network = 'google' and status = 'completed' and review = 'approved' and send_status is null
           and checked_at >= decided_at and checked_customer = $5
         returning ${PLAN_COLUMNS}`,
       // Marked as practice from the claim on, so however it ends it is never taken for a real campaign.

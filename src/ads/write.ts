@@ -144,7 +144,7 @@ export function buildGroups(plan: RawPlan, keywords: KeywordIdea[]): Group[] {
 export const knownText = (source: PostSource, brief: Brief) =>
   [source.product.name, source.product.description, source.product.audience, brief.offer, brief.conversion].join("\n").toLowerCase();
 
-const CLAIMS = ["#1", "number one", "best", "guarantee", "guaranteed", "free", "cheapest", "lowest price"];
+export const CLAIMS = ["#1", "number one", "best", "guarantee", "guaranteed", "free", "cheapest", "lowest price"];
 
 /** Things a person should look at before running the ad, found by rules, not by a model. */
 export function checkGroup(group: Pick<Group, "headlines" | "descriptions">, known: string): string[] {

@@ -25,6 +25,7 @@ import { chooseAccount, removeConnection as removeAdsConnection } from "@/src/ad
 import { googleAdsSettings } from "@/src/ads/google/oauth";
 import { checkPlan, sendPlan, settleSend } from "@/src/ads/google/send";
 import { adsSender } from "@/src/ads/google/sender";
+import { removeMetaAd as removeMetaAdRow, saveMetaAd as saveMetaAdText, setMetaReview } from "@/src/ads/meta/run";
 import { removeGroup, removeKeyword as removeGroupKeyword, saveGroupText, setPlanReview } from "@/src/ads/run";
 import { facebookSettings } from "@/src/facebook/oauth";
 import { choosePage } from "@/src/facebook/publish";
@@ -674,4 +675,62 @@ export async function settleAdPlan(planId: string, outcome: string) {
   const result = await getDeps().db.withOrg(orgId, (tx) => settleSend(tx, planId, outcome));
   revalidatePath("/ads");
   redirect(result === "ok" ? `/ads?plan=${planId}&done=settled` : `/ads?plan=${planId}&error=invalid-input`);
+}
+
+/** Only back to the Meta ads page of this app. */
+const metaBack = (back: string) => {
+  const page = /^\/ads\/meta(\?plan=[0-9a-f-]{36})?$/i.test(back) ? back : "/ads/meta";
+  return (key: "error" | "done", code: string) => `${page}${page.includes("?") ? "&" : "?"}${key}=${code}`;
+};
+
+/** Meta ads: ask for an image ad's text in a few variations. Nothing is sent to any ad account. */
+export async function startMetaAdsPlan(formData: FormData) {
+  const { orgId } = await requireSession();
+  const raw = {
+    pageUrl: String(formData.get("pageUrl") ?? ""),
+    offer: String(formData.get("offer") ?? ""),
+    conversion: String(formData.get("conversion") ?? ""),
+    dailyBudget: formData.get("dailyBudget") ?? undefined,
+    country: formData.get("country") ?? undefined,
+    cta: formData.get("cta") ?? undefined,
+  };
+  try {
+    await startCapability(orgId, "meta-ads-plan", raw, "/ads/meta?error=invalid-input");
+  } catch (err) {
+    // Compared by name: the capability may be a separately bundled copy of the module.
+    const refused = { NoProductProfile: "no-profile", PlanLimitReached: "daily-limit" }[String((err as Error)?.name)];
+    if (refused) redirect(`/ads/meta?error=${refused}`);
+    throw err;
+  }
+}
+
+/** Meta ads: keep a person's own text for one variation. */
+export async function saveMetaAd(adId: string, back: string, formData: FormData) {
+  const { orgId } = await requireSession();
+  const to = metaBack(back);
+  if (!UUID.test(adId)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) =>
+    saveMetaAdText(tx, adId, { primaryText: String(formData.get("primaryText") ?? ""), headline: String(formData.get("headline") ?? ""), description: String(formData.get("description") ?? "") }),
+  );
+  revalidatePath("/ads/meta");
+  redirect(outcome === "ok" ? to("done", "saved") : to("error", outcome === "not-found" ? "invalid-input" : outcome));
+}
+
+/** Meta ads: remove one variation from a plan. */
+export async function removeMetaAd(adId: string, back: string) {
+  const { orgId } = await requireSession();
+  const to = metaBack(back);
+  if (!UUID.test(adId)) redirect(to("error", "invalid-input"));
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => removeMetaAdRow(tx, adId));
+  revalidatePath("/ads/meta");
+  redirect(outcome === "ok" ? to("done", "removed") : to("error", outcome === "last" ? "last" : "invalid-input"));
+}
+
+/** Meta ads: approve a plan or take the approval back. Approving runs nothing and sends nothing. */
+export async function setMetaAdPlanReview(planId: string, review: string) {
+  const { orgId, email } = await requireSession();
+  if (!UUID.test(planId) || (review !== "approved" && review !== "draft")) redirect("/ads/meta?error=invalid-input");
+  const outcome = await getDeps().db.withOrg(orgId, (tx) => setMetaReview(tx, planId, review, email));
+  revalidatePath("/", "layout");
+  redirect(outcome === "ok" ? `/ads/meta?plan=${planId}&done=${review}` : `/ads/meta?plan=${planId}&error=${outcome === "no-image" ? "no-image" : "invalid-input"}`);
 }

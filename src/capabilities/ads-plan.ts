@@ -8,7 +8,7 @@ import { loadSource } from "@/src/social/run";
 import { adsPlanWorkflow } from "@/workflows/ads-plan";
 
 /** The page the ads send people to. https only; Markie never opens it. */
-const pageUrl = z
+export const pageUrl = z
   .string()
   .trim()
   .max(500)
@@ -58,7 +58,7 @@ export const adsPlan = defineCapability<AdsPlanInput>({
     const plans = await tx.query<{ id: string; campaign_name: string; page_url: string; review: string; daily_budget: string; groups: number; created_at: Date }>(
       `select p.id, p.campaign_name, p.page_url, p.review, p.daily_budget, p.created_at,
               (select count(*) from ad_groups g where g.plan_id = p.id)::int as groups
-         from ad_plans p where p.status = 'completed' order by p.created_at desc limit 20`,
+         from ad_plans p where p.status = 'completed' and p.network = 'google' order by p.created_at desc limit 20`,
     );
     return plans.map((p) => ({
       kind: "ads_plan",
@@ -75,7 +75,7 @@ export const adsPlan = defineCapability<AdsPlanInput>({
   async createAndStart(orgId, input) {
     const { db, adsDailyPlans } = getDeps();
     const made = await db.withOrg(orgId, async (tx) => {
-      const [running] = await tx.query<{ id: string }>(`select id from ad_plans where status in ('queued', 'researching', 'writing') order by created_at desc limit 1`);
+      const [running] = await tx.query<{ id: string }>(`select id from ad_plans where network = 'google' and status in ('queued', 'researching', 'writing') order by created_at desc limit 1`);
       if (running) return { id: running.id, fresh: false };
       if (!(await loadSource(tx))) throw new NoProductProfile("no product profile to write from");
       if ((await plansToday(tx)) >= adsDailyPlans) throw new PlanLimitReached("daily ad plans used up");

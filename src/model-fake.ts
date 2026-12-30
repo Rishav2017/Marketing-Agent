@@ -193,6 +193,30 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
             body: `${sent.task === "rewrite" ? "Said another way" : sent.task === "adapt" ? `Adapted from: ${(sent.current ?? "").slice(0, 60)}` : `Post ${n}`}, in a ${sent.tone} tone, about ${topic}.\n\nMost teams skip the plain step that matters, and pay for it later.${stat}\n\nThat is why we built ${sent.product.name}.`,
           });
         }
+      } else if (node === "metaads") {
+        // Built from the offer alone. BROKEN: nothing usable. STAT: a figure nobody gave.
+        const sent = JSON.parse(userText) as { offer: string; product: { name: string } };
+        if (opts.scoreUnavailable) throw new Error("model unavailable");
+        const primary = "Got an app idea but no mobile team? Describe it in plain words and see a working app on your phone.";
+        content = text(
+          sent.offer.includes("BROKEN")
+            ? { ads: [{ primaryText: "Too short.", headline: "x".repeat(40), description: "" }] }
+            : {
+                ads: [
+                  { primaryText: primary, headline: "Build Your App From an Idea", description: "No mobile team needed" },
+                  { primaryText: primary, headline: "build your app from an idea", description: "" },
+                  { primaryText: "Short.", headline: "Too Short Above", description: "" },
+                  { primaryText: `${sent.product.name} turns a prompt, a sketch or a screenshot into a mobile app you can open and test today.`, headline: "This headline is far too long for the feed", description: "" },
+                  {
+                    primaryText: sent.offer.includes("STAT") ? "Join 9,000 teams who turned a written idea into a working mobile app without hiring anyone." : "Skip the blank project. Start from a prompt and get an app you can run, change and ship.",
+                    headline: "From Prompt to Working App",
+                    description: "A description that is much too long to keep under the headline",
+                  },
+                  { primaryText: "See your idea running on a phone before you write a line of code. Start with one sentence.", headline: "See It on Your Phone", description: "" },
+                  { primaryText: "A fourth variation that fits every length but is one more than a plan keeps for review.", headline: "One Too Many", description: "" },
+                ].slice(0, 6),
+              },
+        );
       } else if (node === "adseeds") {
         const sent = JSON.parse(userText) as { offer: string };
         if (opts.scoreUnavailable) throw new Error("model unavailable");

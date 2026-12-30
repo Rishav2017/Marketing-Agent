@@ -12,6 +12,8 @@ import { NavLink } from "./nav-link";
 import { SettingsMenu } from "./settings-menu";
 
 /** Where each agent's channel opens. An agent without an entry is listed by its title, unlinked. */
+/** Agents reached from another agent's page, so they get no sidebar entry of their own. */
+const UNDER_ANOTHER = new Set(["meta-ads-plan"]);
 const CHANNELS: Record<string, { label: string; href: string; match?: string[]; icon: "globe" | "doc" | "chat" | "linkedin" | "megaphone" }> = {
   "seo-article": { label: "Articles", href: "/articles", match: ["/runs"], icon: "doc" },
   "reddit-threads": { label: "Reddit", href: "/reddit", icon: "chat" },
@@ -71,7 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavLink href="/seo" match={["/audits"]}>
             <Icon name="globe" /> SEO
           </NavLink>
-          {channels.map((c) => {
+          {channels.filter((c) => !UNDER_ANOTHER.has(c.id)).map((c) => {
             const channel = CHANNELS[c.id];
             return channel ? (
               <NavLink key={c.id} href={channel.href} match={channel.match}>

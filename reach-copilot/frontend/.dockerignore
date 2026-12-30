@@ -1,0 +1,7 @@
+# Nothing enters the image unless listed here.
+*
+!package.json
+!package-lock.json
+!next.config.ts
+!tsconfig.json
+!src

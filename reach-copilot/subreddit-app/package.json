@@ -1,0 +1,24 @@
+{
+  "name": "reach-approved-answers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "dependencies": {
+    "@devvit/web": "0.15.9"
+  },
+  "devDependencies": {
+    "@devvit/test": "0.15.9",
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

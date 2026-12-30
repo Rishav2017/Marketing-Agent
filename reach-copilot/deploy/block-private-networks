@@ -1,0 +1,46 @@
+#!/bin/sh
+# Starts a command that can reach the internet but no private network, whatever the command
+# does. Use it for workers, which read websites that customers name:
+#
+#   ALLOWED_PRIVATE_SERVICES=10.0.2.5/32:5432,10.0.2.6/32:6379 block-private-networks COMMAND
+#
+# Needs root and the NET_ADMIN, SETUID, SETGID and SETPCAP capabilities, and gives them all up
+# before COMMAND starts. If any step fails, COMMAND does not start.
+# The lists match src/reach_copilot/website/addresses.py; a test compares them.
+set -eu
+
+allowed=
+for service in $(echo "${ALLOWED_PRIVATE_SERVICES:-}" | tr ',' ' '); do
+  allowed="$allowed ip daddr ${service%:*} tcp dport ${service##*:} accept;"
+done
+
+nft -f - <<RULES
+table inet reach_worker {
+  set private_ipv4 {
+    type ipv4_addr; flags interval
+    elements = {
+      0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 168.63.129.16/32, 169.254.0.0/16,
+      172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16,
+      198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3
+    }
+  }
+  set special_ipv6 {
+    type ipv6_addr; flags interval
+    elements = { 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20 }
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+    oifname "lo" accept
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+    $allowed
+    ip daddr @private_ipv4 reject
+    ip6 daddr @special_ipv6 reject
+    meta nfproto ipv4 accept
+    ip6 daddr 2000::/3 accept
+    reject
+  }
+}
+RULES
+
+exec setpriv --reuid=10001 --regid=10001 --clear-groups \
+  --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs "$@"

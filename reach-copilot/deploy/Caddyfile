@@ -1,0 +1,13 @@
+{$REACH_HOST} {
+	# A little more than the largest file the app accepts.
+	request_body {
+		max_size 22MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-X-Middleware-Rewrite # Next.js names the backend's internal address in it
+	}
+	# Caddy throws away any X-Forwarded-For that a client sends and writes the address it saw.
+	# If another proxy or CDN stands in front of Caddy, read "Client addresses" in the guide.
+	reverse_proxy frontend:3000
+}

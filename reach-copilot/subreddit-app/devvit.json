@@ -1,0 +1,77 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "approved-answers",
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "permissions": {
+    "http": { "enable": false },
+    "redis": true,
+    "reddit": { "enable": true, "scope": "user", "asUser": [] }
+  },
+  "triggers": {
+    "onPostCreate": "/internal/on-post-create",
+    "onCommentCreate": "/internal/on-comment-create",
+    "onPostDelete": "/internal/on-post-delete",
+    "onCommentDelete": "/internal/on-comment-delete"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "FAQ app: pause now",
+        "description": "Stops all answers at once",
+        "forUserType": "moderator",
+        "location": ["subreddit", "post", "comment"],
+        "endpoint": "/internal/menu/pause"
+      },
+      {
+        "label": "FAQ app: start answering",
+        "description": "Starts, or goes on after a pause",
+        "forUserType": "moderator",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/start"
+      },
+      {
+        "label": "FAQ app: load approved answers",
+        "description": "Paste the answers your team approved",
+        "forUserType": "moderator",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/load"
+      },
+      {
+        "label": "FAQ app: log and waiting questions",
+        "description": "What it answered, and what it left to you",
+        "forUserType": "moderator",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/log"
+      }
+    ]
+  },
+  "forms": {
+    "loadAnswers": "/internal/form/load",
+    "acceptAnswers": "/internal/form/accept",
+    "log": "/internal/form/log"
+  },
+  "settings": {
+    "subreddit": {
+      "minimumMatch": {
+        "type": "number",
+        "label": "How closely a question must match, from 70 to 100",
+        "helpText": "Below this, the question is left to a moderator. 100 answers only near-identical questions.",
+        "defaultValue": 85,
+        "validationEndpoint": "/internal/settings/minimum-match"
+      },
+      "repliesPerHour": {
+        "type": "number",
+        "label": "Most answers in one hour, from 1 to 20",
+        "defaultValue": 5,
+        "validationEndpoint": "/internal/settings/replies-per-hour"
+      }
+    }
+  },
+  "scripts": {
+    "build": "npm run build"
+  },
+  "sourceIgnores": ["test/"]
+}

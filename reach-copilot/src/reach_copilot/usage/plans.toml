@@ -1,0 +1,33 @@
+# Plans and what each allows in a calendar month (UTC). Nothing in the code names a plan.
+# To change them without a release, copy this file and set REACH_PLANS_FILE.
+#
+# The amounts are starting assumptions, not decided prices, and nothing charges them yet.
+# "default" is the price unless the customer's country has its own, by its ISO 3166 code.
+
+default = "starter"  # for organizations that were given no plan
+
+[plans.starter]
+name = "Starter"
+[plans.starter.prices]
+default = { currency = "USD", per_month = 29 }
+IN = { currency = "INR", per_month = 999 }
+[plans.starter.limits]
+members = 3
+searches = 2_000
+ai_analyses = 2_000
+drafts = 200
+visibility_checks = 500
+knowledge_bytes = 200_000_000
+
+[plans.growth]
+name = "Growth"
+[plans.growth.prices]
+default = { currency = "USD", per_month = 99 }
+IN = { currency = "INR", per_month = 3_499 }
+[plans.growth.limits]
+members = 15
+searches = 10_000
+ai_analyses = 10_000
+drafts = 1_000
+visibility_checks = 2_000
+knowledge_bytes = 500_000_000

@@ -306,6 +306,31 @@ def test_the_daily_limit_counts_each_organization_alone(
     assert scan().scored == 2
 
 
+def test_what_most_searches_found_is_scored_first(first, save, scan, ai, session, daily_limit):
+    daily_limit(2)
+    save("old", "often", "twice")
+    save("newest")
+    now = datetime.now(UTC)
+    session.execute(update(Thread).where(Thread.title == "old").values(first_seen_at=now - 8 * DAY))
+    ids = dict(session.execute(select(Thread.title, Thread.id)).all())
+    for title, count in {"old": 5, "often": 3, "twice": 1}.items():
+        for number in range(count):
+            finding = ThreadFinding(
+                organization_id=first.id,
+                thread_id=ids[title],
+                feed=SearchFeed.FRESH,
+                query=f"search {number}",
+                query_key=f"search {number}",
+                position=1,
+                first_seen_at=now,
+                last_checked_at=now,
+            )
+            session.add(finding)
+    session.commit()
+    assert scan().scored == 2
+    assert ai.titles == ["often", "twice"]
+
+
 def test_scoring_stops_at_the_plans_limit(owner, first, save, scan, ai, limits, session):
     limits(ai_analyses=2)
     save("One", "Two")

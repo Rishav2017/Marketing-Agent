@@ -35,7 +35,7 @@ from reach_copilot.scoring.models import BasedOn, ThreadScore
 from reach_copilot.scoring.service import refresh_scores, save_assessment
 from reach_copilot.settings import Settings
 from reach_copilot.tenancy import all_organizations_session
-from reach_copilot.threads.models import Thread, ThreadStatus
+from reach_copilot.threads.models import Thread, ThreadFinding, ThreadStatus
 from reach_copilot.threads.service import lock_threads
 from reach_copilot.threads.text_intake import lock_text, thread_text
 from reach_copilot.usage.limits import LimitReached, check_limit
@@ -46,6 +46,8 @@ log = structlog.get_logger(__name__)
 
 # Asked about at the same time, each in its own request.
 BATCH_SIZE = 6
+# Older threads wait, however many searches found them: a late reply helps nobody.
+RECENT = timedelta(days=7)
 # A thread being asked about is left alone for this long, also if its worker died.
 CLAIM = timedelta(hours=1)
 # Unusable answers to one thread before we stop asking about it.
@@ -204,6 +206,13 @@ def claim_threads(session: Session, daily_limit: int) -> list[Question]:
         session.commit()
         log.warning("scoring_limit_reached", limit=daily_limit)
         return []
+    # One scan can find more than a day's limit. What several searches found is likelier to fit.
+    searches = (
+        select(func.count(ThreadFinding.query_key.distinct()))
+        .where(ThreadFinding.thread_id == Thread.id)
+        .correlate(Thread)
+        .scalar_subquery()
+    )
     threads = session.scalars(
         select(Thread)
         .where(
@@ -213,7 +222,12 @@ def claim_threads(session: Session, daily_limit: int) -> list[Question]:
             Thread.scoring_failures < MAX_FAILURES,
             or_(Thread.scoring_claimed_until.is_(None), Thread.scoring_claimed_until <= now),
         )
-        .order_by(Thread.first_seen_at.desc(), Thread.id.desc())
+        .order_by(
+            (Thread.first_seen_at > now - RECENT).desc(),
+            searches.desc(),
+            Thread.first_seen_at.desc(),
+            Thread.id.desc(),
+        )
         .limit(min(BATCH_SIZE, room))
     ).all()
     questions = [Question(thread.id, thread_content(thread)) for thread in threads]

@@ -349,6 +349,7 @@ Still tied to Reddit, and to be solved with the second platform:
 ## Scores
 - A scan does its searches inside `scoring_afterwards(session)` from `scoring/jobs.py`,
   which then calls `score_new_threads(session)`, also when the scan gives up early.
+  Threads of the last week that most searches found come first, because a daily limit applies.
   `score_with_full_text(session, thread_id, text)` scores one thread again. Both commit.
   Adding a thread's text starts that as the job `score_added_text`.
 - The AI only rates. Code decides the total, `is_opportunity`, the versions and the model name.

@@ -341,6 +341,15 @@ button.linkish:hover { text-decoration: underline; }
 .post-actions > form > button:not(.mini), .post-actions > button, .post-actions > a.button { padding: 6px 16px; font-size: 13.5px; }
 .post-actions .replied[open] { order: 9; }
 .post-checks { margin: 0; padding: 10px 14px; list-style: none; border-radius: 8px; background: var(--wait-bg); color: var(--wait); font-size: 13.5px; display: grid; gap: 4px; }
+.post-alert { margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); font-size: 13.5px; }
+.post-alert a { color: inherit; text-decoration: underline; }
+.li-connect p { margin: 4px 0 0; max-width: 62ch; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
+.dot.on { background: var(--ok); }
+.dot.off { background: var(--wait); }
+summary.mini.primary { background: var(--fg); border-color: var(--fg); color: var(--surface); padding: 6px 16px; font-size: 13.5px; }
+summary.mini.primary:hover { background: var(--fg); opacity: 0.9; }
+.card.practice { border-style: dashed; border-color: var(--wait); color: var(--wait); }
 .card.ok-note { border-color: var(--ok); color: var(--ok); }
 
 /* SEO tables */

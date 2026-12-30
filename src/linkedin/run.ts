@@ -11,8 +11,13 @@ import { isTone, MAX_POST_CHARS, writePost, type PostSource, type Tone } from ".
 export const MAX_REWRITES = 5;
 const MAX_ARTICLES = 8;
 
+/** What a person can set. */
 export const POST_STATUSES = ["draft", "approved", "posted", "dismissed"] as const;
 export type PostStatus = (typeof POST_STATUSES)[number];
+/** Set only by posting through LinkedIn: on its way, and "LinkedIn never answered". */
+export type AnyPostStatus = PostStatus | "posting" | "unconfirmed";
+/** A claim older than this was interrupted: a person may settle it. */
+export const STALE_POSTING_MINUTES = 2;
 export const isPostStatus = (v: unknown): v is PostStatus => (POST_STATUSES as readonly unknown[]).includes(v);
 
 type Ctx = { db: Db; model: LanguageModel; limits: Limits; prices: Prices; orgId: string; batchId: string };
@@ -159,8 +164,11 @@ export async function saveEdit(tx: Tx, postId: string, body: string): Promise<"o
   const text = body.replace(/\r\n/g, "\n").trim();
   if (text.length < 1 || text.length > MAX_POST_CHARS) return "invalid";
   const source = await loadSource(tx);
+  // Changing an approved post takes the approval back: what is posted is what was approved.
   const rows = await tx.query<{ id: string }>(
-    `update linkedin_posts set body = $2, checks = $3::text::jsonb, edited = (original_body <> $2), updated_at = now()
+    `update linkedin_posts
+        set status = case when status = 'approved' and body <> $2 then 'draft' else status end,
+            body = $2, checks = $3::text::jsonb, edited = (original_body <> $2), updated_at = now()
       where id = $1 and status in ('draft', 'approved') returning id`,
     [postId, text, JSON.stringify(source ? checkPost(text, source) : [])],
   );
@@ -188,16 +196,23 @@ export async function setPostStatus(tx: Tx, postId: string, status: PostStatus, 
     if (!url) return "post-link";
   }
   // The statuses a post may be in to move to each one. Only an approved post can be marked posted.
-  const from: Record<PostStatus, PostStatus[]> = {
+  // "unconfirmed" (and a claim that was interrupted) is settled by a person: it was posted, or it was not.
+  const from: Record<PostStatus, AnyPostStatus[]> = {
     draft: ["approved", "dismissed"],
-    approved: ["draft", "posted"],
-    posted: ["approved"],
+    approved: ["draft", "posted", "unconfirmed", "posting"],
+    posted: ["approved", "unconfirmed", "posting"],
     dismissed: ["draft", "approved"],
   };
   const rows = await tx.query<{ id: string }>(
-    `update linkedin_posts set status = $2, post_url = $3, decided_by = $4, decided_at = now(), updated_at = now()
-      where id = $1 and status = any($5::text[]) returning id`,
-    [postId, status, status === "posted" ? url : null, by, from[status]],
+    `update linkedin_posts
+        set status = $2, post_url = $3, decided_by = $4, decided_at = now(), updated_at = now(),
+            posted_via = case when $2 = 'posted' then coalesce(posted_via, case when status in ('unconfirmed', 'posting') then 'api' else 'manual' end) end,
+            linkedin_urn = case when $2 = 'posted' then linkedin_urn end,
+            publish_error = null
+      where id = $1 and status = any($5::text[])
+        and (status <> 'posting' or publish_started_at < now() - make_interval(mins => $6))
+      returning id`,
+    [postId, status, status === "posted" ? url : null, by, from[status], STALE_POSTING_MINUTES],
   );
   return rows.length ? "ok" : "not-found";
 }
@@ -209,11 +224,14 @@ export type PostRow = {
   angle: string;
   body: string;
   checks: string[];
-  status: PostStatus;
+  status: AnyPostStatus;
   rewrites: number;
   edited: boolean;
   post_url: string | null;
   created_at: Date;
   decided_at: Date | null;
+  posted_via: "manual" | "api" | "practice" | null;
+  publish_error: string | null;
+  publish_started_at: Date | null;
 };
-export const POST_COLUMNS = `id, batch_id, tone, angle, body, checks, status, rewrites, edited, post_url, created_at, decided_at`;
+export const POST_COLUMNS = `id, batch_id, tone, angle, body, checks, status, rewrites, edited, post_url, created_at, decided_at, posted_via, publish_error, publish_started_at`;

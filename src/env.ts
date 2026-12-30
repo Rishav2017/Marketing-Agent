@@ -33,6 +33,14 @@ const Env = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   // 32 random bytes, base64. Encrypts stored Google refresh tokens.
   MARKIE_ENCRYPTION_KEY: z.string().optional(),
+  // LinkedIn direct posting. Both are needed, with MARKIE_ENCRYPTION_KEY, to offer "Connect LinkedIn".
+  LINKEDIN_CLIENT_ID: z.string().optional(),
+  LINKEDIN_CLIENT_SECRET: z.string().optional(),
+  // Practice mode for trying direct posting without a LinkedIn app: connecting and posting are
+  // simulated and nothing is sent to LinkedIn. Ignored in production. Needs MARKIE_ENCRYPTION_KEY.
+  MARKIE_LINKEDIN_PRACTICE: z.enum(["true", "false"]).default("false"),
+  // Most posts one person may send to LinkedIn through Markie in 24 hours.
+  MARKIE_LINKEDIN_DAILY_POSTS: z.coerce.number().int().min(1).max(20).default(3),
   // Public address of this app; the Google redirect URL is built from it.
   MARKIE_APP_URL: z.url().default("http://localhost:3000"),
 

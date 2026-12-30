@@ -18,6 +18,9 @@ import {
   saveEdit,
   setPostStatus,
 } from "@/src/linkedin/run";
+import { createLinkedInApi, createPracticeLinkedInApi, createStubLinkedInApi, isSimulation, LinkedInRejected, LinkedInUnknown } from "@/src/linkedin/api";
+import { authUrl, exchangeCode, LinkedInAuthError, PRACTICE_MEMBER, PRACTICE_NAME, practiceAllowed } from "@/src/linkedin/oauth";
+import { getConnection, publishPost, removeConnection, saveConnection } from "@/src/linkedin/publish";
 import { saveProfile } from "@/src/reddit/profile";
 import { createTestDeps, ORG, OTHER_ORG } from "./helpers";
 
@@ -326,5 +329,283 @@ describe("the brain and LinkedIn", () => {
     const results = await t.db.withOrg(ORG, (tx) => linkedinPosts.results!(tx));
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ kind: "linkedin_post", entityId: batchId, subject: "onboarding", data: { status: "draft", topic: "onboarding" } });
+  });
+});
+
+describe("connecting LinkedIn", () => {
+  const cfg = { clientId: "cid", clientSecret: "shh-secret", redirectUri: "http://localhost:3000/connect/linkedin/callback" };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  it("asks only for sign-in and permission to post", () => {
+    const url = new URL(authUrl(cfg, "state-1"));
+    expect(url.origin + url.pathname).toBe("https://www.linkedin.com/oauth/v2/authorization");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      response_type: "code", client_id: "cid", redirect_uri: cfg.redirectUri, state: "state-1", scope: "openid profile w_member_social",
+    });
+    expect(url.toString()).not.toContain("shh-secret");
+  });
+
+  it("swaps the code for a token and learns who signed in", async () => {
+    const calls: { url: string; body: string; auth: string | null }[] = [];
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: String(init?.body ?? ""), auth: new Headers(init?.headers).get("authorization") });
+      return url.includes("accessToken")
+        ? json({ access_token: "tok-123", expires_in: 5184000, scope: "openid,profile,w_member_social" })
+        : json({ sub: "AbC_123-x", name: "  Ada Lovelace  " });
+    }) as typeof fetch;
+    const now = new Date("2027-01-01T00:00:00Z");
+    const grant = await exchangeCode({ ...cfg, fetch: fetcher }, "the-code", now);
+    expect(grant).toEqual({
+      accessToken: "tok-123", expiresAt: new Date("2027-03-02T00:00:00Z"), scopes: ["openid", "profile", "w_member_social"], memberSub: "AbC_123-x", memberName: "Ada Lovelace",
+    });
+    expect(calls[0].url).toBe("https://www.linkedin.com/oauth/v2/accessToken");
+    expect(calls[0].body).toContain("code=the-code");
+    expect(calls[1]).toMatchObject({ url: "https://api.linkedin.com/v2/userinfo", auth: "Bearer tok-123" });
+  });
+
+  it("refuses a grant without permission to post, a failed exchange, and an unreadable member id", async () => {
+    const answer = (token: unknown, who: unknown = { sub: "abc", name: "A" }, status = 200) =>
+      ({ ...cfg, fetch: (async (url: string) => (url.includes("accessToken") ? json(token, status) : json(who))) as typeof fetch });
+    await expect(exchangeCode(answer({ access_token: "t", expires_in: 10, scope: "openid profile" }), "c")).rejects.toMatchObject({ code: "missing_scopes" });
+    await expect(exchangeCode(answer({ error: "invalid_request", error_description: "bad code" }, undefined, 400), "c")).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(exchangeCode(answer({ access_token: "t", expires_in: 10, scope: "w_member_social" }, { sub: "urn:li:person:1) evil" }), "c")).rejects.toMatchObject({ code: "no_profile" });
+    const err = await exchangeCode(answer({ error: "x" }, undefined, 400), "c").catch((e) => e);
+    expect(err).toBeInstanceOf(LinkedInAuthError);
+    expect(String(err.message)).not.toContain("shh-secret");
+  });
+});
+
+describe("posting to LinkedIn", () => {
+  const KEY = Buffer.alloc(32, 7).toString("base64");
+  const USER = "00000000-0000-0000-0000-0000000000aa";
+  const OTHER_USER = "00000000-0000-0000-0000-0000000000bb";
+  const NOW = new Date();
+  const who = { orgId: ORG, userId: USER, email: "me@example.com" };
+  const grant = (over: Partial<Parameters<typeof saveConnection>[2]> = {}) => ({
+    orgId: ORG, userId: USER, accessToken: "tok-secret-123", expiresAt: new Date(NOW.getTime() + 30 * 86_400_000), scopes: ["w_member_social"], memberSub: "member-1", memberName: "Ada Lovelace", ...over,
+  });
+  const setup = async (opts: Parameters<typeof createStubLinkedInApi>[0] = {}, approved = 1) => {
+    const t = await createTestDeps();
+    await seedProfile(t.db);
+    const batchId = await newBatch(t.db, approved);
+    await runBatch(t, batchId);
+    const all = await posts(t.db, batchId);
+    for (const p of all) await t.db.withOrg(ORG, (tx) => setPostStatus(tx, p.id, "approved", "me@example.com"));
+    const api = createStubLinkedInApi(opts);
+    return { t, batchId, ids: all.map((p) => p.id), api, ctx: { db: t.db, api, encryptionKey: KEY, dailyPosts: 3 } };
+  };
+  type Row = Post & { posted_via: string | null; linkedin_urn: string | null; publish_error: string | null; decided_by: string | null };
+  const row = async (db: Db, batchId: string) => (await posts(db, batchId))[0] as Row;
+
+  it("stores the token encrypted and never hands it out", async () => {
+    const { t } = await setup();
+    await saveConnection(t.db, KEY, grant());
+    const [stored] = await t.db.withOrg(ORG, (tx) => tx.query<{ access_token_enc: string }>(`select access_token_enc from linkedin_connections`));
+    expect(stored.access_token_enc).not.toContain("tok-secret-123");
+    const info = await t.db.withOrg(ORG, (tx) => getConnection(tx, USER));
+    expect(info).toMatchObject({ memberName: "Ada Lovelace", expired: false });
+    expect(JSON.stringify(info)).not.toContain("tok-secret");
+    // It is this person's connection: not a colleague's, not another organisation's.
+    expect(await t.db.withOrg(ORG, (tx) => getConnection(tx, OTHER_USER))).toBeNull();
+    expect(await t.db.withOrg(OTHER_ORG, (tx) => getConnection(tx, USER))).toBeNull();
+    await t.db.withOrg(ORG, (tx) => removeConnection(tx, USER));
+    expect(await t.db.withOrg(ORG, (tx) => getConnection(tx, USER))).toBeNull();
+  });
+
+  it("posts exactly the approved text, once, as the person who connected", async () => {
+    const { t, batchId, ids, api, ctx } = await setup();
+    await saveConnection(t.db, KEY, grant());
+    const before = await row(t.db, batchId);
+    const calls = t.model.doGenerateCalls.length;
+
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("posted");
+    expect(api.sent).toEqual([{ memberSub: "member-1", text: before.body }]);
+    expect(await row(t.db, batchId)).toMatchObject({
+      status: "posted", posted_via: "api", linkedin_urn: "urn:li:share:7000000000000000001", decided_by: "me@example.com",
+      post_url: "https://www.linkedin.com/feed/update/urn:li:share:7000000000000000001/",
+    });
+    // Pressing again finds nothing to send, and posting used no model.
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("not-found");
+    expect(api.sent).toHaveLength(1);
+    expect(t.model.doGenerateCalls).toHaveLength(calls);
+  });
+
+  it("sends nothing for a draft, without a connection, with one that ran out, or for someone else's post", async () => {
+    const { t, batchId, ids, api, ctx } = await setup();
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("not-connected");
+    await saveConnection(t.db, KEY, grant({ expiresAt: new Date(NOW.getTime() - 1000) }));
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("expired");
+    await saveConnection(t.db, KEY, grant());
+    await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "draft", "me@example.com"));
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("not-found");
+    // Another organisation, connected itself, cannot post this organisation's post.
+    await saveConnection(t.db, KEY, grant({ orgId: OTHER_ORG }));
+    await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "approved", "me@example.com"));
+    expect(await publishPost(ctx, { ...who, orgId: OTHER_ORG }, ids[0], NOW)).toBe("not-found");
+    expect(api.sent).toEqual([]);
+    expect((await row(t.db, batchId)).status).toBe("approved");
+  });
+
+  it("an edit after approval takes the approval back, so only approved text can go out", async () => {
+    const { t, batchId, ids, api, ctx } = await setup();
+    await saveConnection(t.db, KEY, grant());
+    expect(await t.db.withOrg(ORG, (tx) => saveEdit(tx, ids[0], "Different words than the ones that were approved, long enough to pass."))).toBe("ok");
+    expect((await row(t.db, batchId)).status).toBe("draft");
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("not-found");
+    expect(api.sent).toEqual([]);
+  });
+
+  it("a refusal leaves the post approved with LinkedIn's reason", async () => {
+    const { t, batchId, ids, ctx } = await setup({ fail: "rejected" });
+    await saveConnection(t.db, KEY, grant());
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("rejected");
+    expect(await row(t.db, batchId)).toMatchObject({ status: "approved", publish_error: "Content is a duplicate of a recent post", posted_via: null });
+    // A refused attempt does not use up the day's posts.
+    const [{ n }] = await t.db.withOrg(ORG, (tx) => tx.query<{ n: number }>(`select count(*)::int as n from linkedin_posts where publish_started_at is not null`));
+    expect(n).toBe(0);
+  });
+
+  it("a token LinkedIn no longer accepts asks the person to connect again", async () => {
+    const { t, batchId, ids, ctx } = await setup({ fail: "unauthorized" });
+    await saveConnection(t.db, KEY, grant());
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("expired");
+    expect((await row(t.db, batchId)).status).toBe("approved");
+    expect((await t.db.withOrg(ORG, (tx) => getConnection(tx, USER, new Date(NOW.getTime() + 1))))!.expired).toBe(true);
+  });
+
+  it("no answer from LinkedIn is left for a person to settle and is never sent again", async () => {
+    const { t, batchId, ids, api, ctx } = await setup({ fail: "unknown" });
+    await saveConnection(t.db, KEY, grant());
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("unconfirmed");
+    expect(await row(t.db, batchId)).toMatchObject({ status: "unconfirmed", publish_error: "LinkedIn did not answer." });
+    expect(await publishPost(ctx, who, ids[0], NOW)).toBe("not-found");
+    expect(api.sent).toHaveLength(1);
+    // It cannot be edited or dismissed while its outcome is unknown.
+    expect(await t.db.withOrg(ORG, (tx) => saveEdit(tx, ids[0], "An edit to a post whose outcome on LinkedIn is not known yet."))).toBe("not-found");
+    expect(await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "dismissed", "me@example.com"))).toBe("not-found");
+
+    // The person looked: it was posted.
+    expect(await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "posted", "me@example.com"))).toBe("ok");
+    expect(await row(t.db, batchId)).toMatchObject({ status: "posted", posted_via: "api", publish_error: null });
+  });
+
+  it("an unknown outcome can also be settled as not posted, and an interrupted claim only once it is old", async () => {
+    const { t, batchId, ids, ctx } = await setup({ fail: "unknown" });
+    await saveConnection(t.db, KEY, grant());
+    await publishPost(ctx, who, ids[0], NOW);
+    expect(await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "approved", "me@example.com"))).toBe("ok");
+    expect((await row(t.db, batchId)).status).toBe("approved");
+
+    // A claim made just now is still on its way: nobody may settle it.
+    await t.db.withOrg(ORG, (tx) => tx.query(`update linkedin_posts set status = 'posting', publish_started_at = now() where id = $1`, [ids[0]]));
+    expect(await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "approved", "me@example.com"))).toBe("not-found");
+    await t.db.withOrg(ORG, (tx) => tx.query(`update linkedin_posts set publish_started_at = now() - interval '10 minutes' where id = $1`, [ids[0]]));
+    expect(await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "approved", "me@example.com"))).toBe("ok");
+  });
+
+  it("stops at the daily limit, counting unknown outcomes but not a colleague's posts", async () => {
+    const { t, ids, api, ctx } = await setup({}, 4);
+    await saveConnection(t.db, KEY, grant());
+    const two = { ...ctx, dailyPosts: 2 };
+    expect(await publishPost(two, who, ids[0], NOW)).toBe("posted");
+    expect(await publishPost(two, who, ids[1], NOW)).toBe("posted");
+    expect(await publishPost(two, who, ids[2], NOW)).toBe("daily-cap");
+    expect(api.sent).toHaveLength(2);
+    // A colleague with their own connection has their own limit.
+    await saveConnection(t.db, KEY, grant({ userId: OTHER_USER, memberSub: "member-2" }));
+    expect(await publishPost(two, { ...who, userId: OTHER_USER }, ids[2], NOW)).toBe("posted");
+    expect(api.sent[2].memberSub).toBe("member-2");
+    // A day later the limit is free again.
+    expect(await publishPost(two, who, ids[3], new Date(NOW.getTime() + 25 * 3_600_000))).toBe("posted");
+  });
+
+  describe("in practice mode", () => {
+    const practiceGrant = () => grant({ accessToken: "practice", memberSub: PRACTICE_MEMBER, memberName: PRACTICE_NAME, scopes: [] });
+
+    it("is never on in production", () => {
+      expect(practiceAllowed("true", "development")).toBe(true);
+      expect(practiceAllowed("true", "production")).toBe(false);
+      expect(practiceAllowed("false", "development")).toBe(false);
+      expect(isSimulation("refused")).toBe(true);
+      expect(isSimulation("post-for-real")).toBe(false);
+    });
+
+    it("goes through every step and records a practice post with no link", async () => {
+      const { t, batchId, ids, ctx } = await setup();
+      await saveConnection(t.db, KEY, practiceGrant());
+      expect((await t.db.withOrg(ORG, (tx) => getConnection(tx, USER)))!.practice).toBe(true);
+      const practice = { ...ctx, api: createPracticeLinkedInApi(), practice: true };
+      expect(await publishPost(practice, who, ids[0], NOW)).toBe("posted");
+      expect(await row(t.db, batchId)).toMatchObject({ status: "posted", posted_via: "practice", linkedin_urn: null, post_url: null });
+      // Practice posts count towards the day's limit, so the limit can be seen working.
+      expect(await publishPost({ ...practice, dailyPosts: 1 }, who, ids[0], NOW)).toBe("daily-cap");
+    });
+
+    it("can show a refusal and an unknown outcome, still marked as practice", async () => {
+      const { t, batchId, ids, ctx } = await setup();
+      await saveConnection(t.db, KEY, practiceGrant());
+      expect(await publishPost({ ...ctx, api: createPracticeLinkedInApi("refused"), practice: true }, who, ids[0], NOW)).toBe("rejected");
+      expect(await row(t.db, batchId)).toMatchObject({ status: "approved", posted_via: null, publish_error: "Practice: LinkedIn would have refused this post" });
+      expect(await publishPost({ ...ctx, api: createPracticeLinkedInApi("no-answer"), practice: true }, who, ids[0], NOW)).toBe("unconfirmed");
+      expect(await row(t.db, batchId)).toMatchObject({ status: "unconfirmed", posted_via: "practice" });
+      await t.db.withOrg(ORG, (tx) => setPostStatus(tx, ids[0], "posted", "me@example.com"));
+      expect(await row(t.db, batchId)).toMatchObject({ status: "posted", posted_via: "practice" });
+    });
+
+    it("a practice connection posts nothing once practice mode is off", async () => {
+      const { t, batchId, ids, api, ctx } = await setup();
+      await saveConnection(t.db, KEY, practiceGrant());
+      expect(await publishPost(ctx, who, ids[0], NOW)).toBe("not-connected");
+      expect(api.sent).toEqual([]);
+      expect((await row(t.db, batchId)).status).toBe("approved");
+    });
+
+    it("makes no network request", async () => {
+      const real = globalThis.fetch;
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls++;
+        throw new Error("practice mode must not use the network");
+      }) as typeof fetch;
+      try {
+        await createPracticeLinkedInApi().publish({ accessToken: "t", memberSub: "m", text: "x" });
+        await createPracticeLinkedInApi("refused").publish({ accessToken: "t", memberSub: "m", text: "x" }).catch(() => {});
+      } finally {
+        globalThis.fetch = real;
+      }
+      expect(calls).toBe(0);
+    });
+  });
+
+  it("speaks to LinkedIn as documented and tells a refusal from no answer", async () => {
+    const seen: { url: string; headers: Headers; body: unknown }[] = [];
+    const reply = (res: Response | Error) =>
+      createLinkedInApi((async (url: string, init?: RequestInit) => {
+        seen.push({ url, headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+        if (res instanceof Error) throw res;
+        return res;
+      }) as typeof fetch);
+    const args = { accessToken: "tok", memberSub: "member-1", text: "Hello #world (plain) *text*" };
+
+    const ok = await reply(new Response(null, { status: 201, headers: { "x-restli-id": "urn:li:share:123" } })).publish(args);
+    expect(ok).toEqual({ urn: "urn:li:share:123" });
+    expect(seen[0].url).toBe("https://api.linkedin.com/v2/ugcPosts");
+    expect(seen[0].headers.get("authorization")).toBe("Bearer tok");
+    expect(seen[0].headers.get("x-restli-protocol-version")).toBe("2.0.0");
+    expect(seen[0].body).toEqual({
+      author: "urn:li:person:member-1",
+      lifecycleState: "PUBLISHED",
+      specificContent: { "com.linkedin.ugc.ShareContent": { shareCommentary: { text: args.text }, shareMediaCategory: "NONE" } },
+      visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
+    });
+
+    const refused = await reply(new Response(JSON.stringify({ message: "Duplicate" }), { status: 422 })).publish(args).catch((e) => e);
+    expect(refused).toBeInstanceOf(LinkedInRejected);
+    expect(refused).toMatchObject({ status: 422, message: "Duplicate", signInNeeded: false });
+    expect((await reply(new Response("{}", { status: 401 })).publish(args).catch((e) => e)).signInNeeded).toBe(true);
+    await expect(reply(new Response("oops", { status: 503 })).publish(args)).rejects.toBeInstanceOf(LinkedInUnknown);
+    await expect(reply(new Error("socket hang up")).publish(args)).rejects.toBeInstanceOf(LinkedInUnknown);
+    // Accepted without an id we can trust: posted, but where is not known.
+    await expect(reply(new Response(null, { status: 201, headers: { "x-restli-id": "https://evil.example/x" } })).publish(args)).rejects.toBeInstanceOf(LinkedInUnknown);
   });
 });

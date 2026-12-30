@@ -20,7 +20,10 @@ import { disconnect } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadFindingForArticle, sourceOf } from "@/src/handoffs/audit-to-article";
 import { env } from "@/src/env";
+import { createLinkedInApi, createPracticeLinkedInApi, isSimulation } from "@/src/linkedin/api";
 import { isTone } from "@/src/linkedin/draft";
+import { linkedinSettings } from "@/src/linkedin/oauth";
+import { publishPost, removeConnection } from "@/src/linkedin/publish";
 import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/linkedin/run";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
@@ -346,6 +349,45 @@ export async function setLinkedInPostStatus(postId: string, status: string, back
   const outcome = await getDeps().db.withOrg(orgId, (tx) => setPostStatus(tx, postId, status, email, String(formData.get("postLink") ?? "")));
   revalidatePath("/", "layout");
   redirect(outcome === "ok" ? to("done", status) : to("error", outcome === "post-link" ? "post-link" : "invalid-input"));
+}
+
+/**
+ * LinkedIn: post one approved post to the signed-in person's own LinkedIn account.
+ * Sends exactly the approved text; no model is involved.
+ */
+export async function publishLinkedInPost(postId: string, back: string, formData: FormData) {
+  const { orgId, userId, email } = await requireSession();
+  const to = linkedInBack(back);
+  const settings = linkedinSettings();
+  if (!settings) redirect(to("error", "not-configured"));
+  if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
+  // Practice mode never builds the real client, so it cannot reach LinkedIn. The outcome to
+  // simulate is read only then.
+  const simulate = formData.get("simulate");
+  const api = settings.practice ? createPracticeLinkedInApi(isSimulation(simulate) ? simulate : "success") : createLinkedInApi();
+  const outcome = await publishPost(
+    { db: getDeps().db, api, encryptionKey: settings.encryptionKey, dailyPosts: settings.dailyPosts, practice: settings.practice },
+    { orgId, userId, email },
+    postId,
+  );
+  revalidatePath("/", "layout");
+  const failed = {
+    "not-found": "post-gone",
+    "not-connected": "not-connected",
+    expired: "connect-expired",
+    "daily-cap": "post-cap",
+    rejected: "post-rejected",
+    unconfirmed: "post-unconfirmed",
+  }[outcome as string];
+  redirect(failed ? to("error", failed) : "/linkedin?show=posted&done=published");
+}
+
+/** LinkedIn: forget the signed-in person's connection. */
+export async function disconnectLinkedIn() {
+  const { orgId, userId } = await requireSession();
+  await getDeps().db.withOrg(orgId, (tx) => removeConnection(tx, userId));
+  revalidatePath("/linkedin");
+  redirect("/linkedin?done=disconnected");
 }
 
 export async function stopAudit(auditId: string) {

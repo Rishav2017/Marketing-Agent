@@ -63,7 +63,7 @@ export function PostEditor({ body, max, save }: { body: string; max: number; sav
 }
 
 /** Copies the approved text and opens LinkedIn's own composer. The person pastes and posts it there. */
-export function CopyAndOpen({ body }: { body: string }) {
+export function CopyAndOpen({ body, quiet = false }: { body: string; quiet?: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const go = async () => {
     try {
@@ -76,7 +76,7 @@ export function CopyAndOpen({ body }: { body: string }) {
   };
   return (
     <>
-      <button type="button" onClick={go}>
+      <button type="button" className={quiet ? "secondary" : undefined} onClick={go}>
         {state === "copied" ? "Copied. Paste it on LinkedIn" : "Copy and open LinkedIn"}
       </button>
       {state === "failed" && <span className="error small">Could not copy. Select the text and copy it by hand.</span>}

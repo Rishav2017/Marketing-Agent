@@ -261,7 +261,32 @@ LinkedIn" copies the approved text and opens LinkedIn's own composer; the person
 - **Brain.** `article-linkedin-post` suggests one post for an article published in the last 14
   days that has none yet, two suggestions at most.
 
-Not built yet: posting through LinkedIn's API, scheduling, learning from edits, analytics.
+### Posting to LinkedIn directly
+
+Optional, and off until `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` and `MARKIE_ENCRYPTION_KEY`
+are set. The drafting agent still has no way to post: posting is a separate step
+(`src/linkedin/publish.ts`) that a person starts, with no model in it.
+
+- **Connect.** Each Markie user connects their own LinkedIn account at `/connect/linkedin`
+  (LinkedIn's sign-in and consent page; scopes `openid profile w_member_social`). The access token
+  is stored encrypted in `linkedin_connections`, one row per user. LinkedIn gives standard apps no
+  way to renew it, so the person connects again after 60 days.
+- **Post.** "Post to LinkedIn" on an approved post sends exactly the stored text as a public post
+  by that person. The post is claimed first (`posting`), so it can go out once.
+- **Editing an approved post** moves it back to draft: only approved text is ever sent.
+- **Outcomes.** Accepted: `posted`, with LinkedIn's id and link. Refused: back to `approved` with
+  LinkedIn's reason; a 401 marks the connection as run out. No clear answer (timeout, 5xx):
+  `unconfirmed`, which is never retried. The person checks LinkedIn and says which it was.
+- **Limit.** `MARKIE_LINKEDIN_DAILY_POSTS` posts per person per day (default 3).
+- **Practice mode.** `MARKIE_LINKEDIN_PRACTICE=true` (never in production) needs no LinkedIn app:
+  "Connect LinkedIn" connects a pretend account, and posting runs every step in Markie with a
+  stand-in that makes no network request. The confirm step lets you choose whether LinkedIn
+  accepts, refuses or does not answer. Such posts are recorded as `practice`, with no link, and a
+  practice connection posts nothing once the mode is off.
+- **Not included.** Company pages (LinkedIn's Community Management API needs their review),
+  images, links previews, deleting a post.
+
+Not built yet: scheduling, learning from edits, analytics.
 
 ## SEO sections
 

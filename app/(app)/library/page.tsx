@@ -7,6 +7,11 @@ export const dynamic = "force-dynamic";
 
 const LATEST = 6;
 
+/** Search results title a thread "Question : r/subreddit"; the subreddit already has its own chip. */
+function cleanTitle(title: string) {
+  return title.replace(/\s*[:|-]\s*r\/\w+\s*$/i, "").trim() || title;
+}
+
 export default async function LibraryPage() {
   const { orgId } = await requireSession();
   const d = await getDeps().db.withOrg(orgId, async (tx) => ({
@@ -50,8 +55,10 @@ export default async function LibraryPage() {
               {d.articles.map((a) => (
                 <li key={a.id}>
                   <Link href={`/runs/${a.id}`}>{a.topic}</Link>
-                  <StatusPill status={a.status} />
-                  <span className="muted small">{ago(a.created_at)}</span>
+                  <div className="lib-meta">
+                    <StatusPill status={a.status} />
+                    <span className="muted small">{ago(a.created_at)}</span>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -75,8 +82,10 @@ export default async function LibraryPage() {
                     {a.domain}
                     {a.health_score !== null && <span className="muted"> · health {a.health_score}</span>}
                   </Link>
-                  <StatusPill status={a.status} />
-                  <span className="muted small">{ago(a.created_at)}</span>
+                  <div className="lib-meta">
+                    <StatusPill status={a.status} />
+                    <span className="muted small">{ago(a.created_at)}</span>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -97,10 +106,12 @@ export default async function LibraryPage() {
               {d.threads.map((t) => (
                 <li key={t.id}>
                   <a href={t.url} target="_blank" rel="noopener noreferrer nofollow">
-                    {t.title}
+                    {cleanTitle(t.title)}
                   </a>
-                  <span className="chip sub">{t.subreddit ? `r/${t.subreddit}` : "Reddit"}</span>
-                  <span className="muted small">score {t.score}</span>
+                  <div className="lib-meta">
+                    <span className="chip sub">{t.subreddit ? `r/${t.subreddit}` : "Reddit"}</span>
+                    <span className="muted small">Score {t.score}</span>
+                  </div>
                 </li>
               ))}
             </ul>

@@ -3,6 +3,7 @@ import { askJson, Friendly } from './ai';
 import { q, tx } from './db';
 import { sendEmail } from './email';
 import { env } from './env';
+import { cleanImages } from './images';
 import { publishDue, recentTexts } from './posts';
 import { guard, merge, MANY, ONE, profileSchema, type Profile } from './profile';
 import { PROMPT_A, PROMPT_B } from './prompts';
@@ -11,7 +12,7 @@ import { getPage, newsItems, readSite } from './site';
 import { readDueStats, results, syncOwnPosts } from './stats';
 import { local, weekOf } from './time';
 
-type User = { id: string; email: string; tz: string; product_url: string | null; user_notes: string };
+type User = { id: string; email: string; verified?: boolean; tz: string; product_url: string | null; user_notes: string };
 type Job = { id: string; user_id: string; kind: 'research' | 'drafts'; key: string; attempts: number };
 
 const step = (job: Job, s: string) => q('update jobs set step=$2 where id=$1', [job.id, s]);
@@ -120,7 +121,7 @@ async function drafts(job: Job, u: User) {
     for (const d of good) await insertDraft(q, u.id, today, d);
     if (answer.learned && measured.length) await q(`insert into notes (user_id, week, text) values ($1,$2,$3) on conflict (user_id, week) do update set text=excluded.text, updated_at=now()`, [u.id, weekOf(today), answer.learned.slice(0, 1500)]);
   });
-  if (/^\d{4}-/.test(job.key)) await sendEmail(u.email, 'Your drafts are ready', `Good morning. ${good.length} new drafts are waiting for you.\n\nRead, edit and approve them here:\n${env.appUrl}/today\n\nNothing is posted until you approve it.`).catch(e => console.error('[email]', e.message));
+  if (/^\d{4}-/.test(job.key) && u.verified) await sendEmail(u.email, 'Your drafts are ready', `Good morning. ${good.length} new drafts are waiting for you.\n\nRead, edit and approve them here:\n${env.appUrl}/today\n\nNothing is posted until you approve it.`).catch(e => console.error('[email]', e.message));
 }
 
 export async function rewrite(u: User, id: string, instruction: string) {
@@ -182,6 +183,8 @@ export async function tick() {
   g.__ticking = true;
   try {
     const posts = await publishDue(), stats = await readDueStats();
+    await cleanImages();
+    await q(`delete from email_links where expires_at < now()`);
     await q(`delete from sessions where expires_at < now()`);
     await q(`delete from login_attempts where at < now() - interval '1 day'`);
     await q(`delete from ai_calls where at < now() - interval '2 days'`);

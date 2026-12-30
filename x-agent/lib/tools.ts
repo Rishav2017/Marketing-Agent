@@ -15,7 +15,7 @@ export async function userFromKey(req: Request): Promise<SessionUser | null> {
   const key = req.headers.get('authorization')?.match(/^Bearer (xa_[\w-]{20,})$/)?.[1];
   if (!key) return null;
   const [k] = await q('update api_keys set last_used_at=now() where key_hash=$1 returning user_id', [sha256(key)]);
-  return k ? (await q<SessionUser>('select id, email, tz, posts_per_day, product_url, user_notes from users where id=$1', [k.user_id]))[0] : null;
+  return k ? (await q<SessionUser>('select id, email, tz, posts_per_day, product_url, user_notes, verified from users where id=$1', [k.user_id]))[0] : null;
 }
 
 type Tool = { description: string; readOnly: boolean; input: z.ZodType; run: (u: SessionUser, input: any) => Promise<object> };

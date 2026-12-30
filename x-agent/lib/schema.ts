@@ -1,6 +1,6 @@
 // Safe to run again. RLS is on with no policies, so if this lives in Supabase
 // the public API cannot read any of these tables; only the server can.
-const tables = ['users','sessions','login_attempts','x_accounts','profiles','posts','post_stats','notes','news_seen','jobs','ai_calls','api_keys'];
+const tables = ['users','sessions','login_attempts','x_accounts','profiles','posts','post_stats','notes','news_seen','jobs','ai_calls','api_keys','post_images','email_links'];
 export const SCHEMA = `
 create table if not exists users (
   id uuid primary key default gen_random_uuid(),
@@ -11,6 +11,13 @@ create table if not exists users (
   product_url text,
   user_notes text not null default '',
   created_at timestamptz not null default now()
+);
+alter table users add column if not exists verified boolean not null default false;
+create table if not exists email_links (
+  token_hash text primary key,
+  user_id uuid not null references users on delete cascade,
+  kind text not null check (kind in ('reset','verify')),
+  expires_at timestamptz not null
 );
 create table if not exists sessions (
   token_hash text primary key,
@@ -66,6 +73,15 @@ create table if not exists posts (
 );
 create index if not exists posts_user on posts (user_id, status);
 create index if not exists posts_due on posts (publish_at) where status = 'approved';
+create table if not exists post_images (
+  post_id uuid primary key references posts on delete cascade,
+  bytes bytea not null,
+  type text not null,
+  alt text not null default '',
+  x_media_id text,
+  uploaded_at timestamptz,
+  created_at timestamptz not null default now()
+);
 create table if not exists post_stats (
   post_id uuid not null references posts on delete cascade,
   kind text not null check (kind in ('24h','7d','manual','import')),

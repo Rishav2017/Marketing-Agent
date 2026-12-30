@@ -1,10 +1,10 @@
 // The official X API, and nothing else. There is deliberately no code here that
-// can reply, like, follow, repost or message: createPost sends text only.
+// can reply, like, follow, repost or message: createPost sends text and one picture.
 import { q } from './db';
 import { decrypt, encrypt } from './crypto';
 import { env } from './env';
 
-export const SCOPES = 'tweet.read tweet.write users.read offline.access';
+export const SCOPES = 'tweet.read tweet.write users.read offline.access media';
 export const callbackUrl = () => env.appUrl + '/api/x/callback';
 
 export class XError extends Error {
@@ -59,8 +59,19 @@ export async function freshToken(userId: string): Promise<{ token: string; xUser
   throw new XError(503, 'Could not refresh the X sign-in');
 }
 
-export async function createPost(token: string, text: string, idempotencyKey: string): Promise<string> {
-  const r = await call(token, '/2/tweets', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey }, body: JSON.stringify({ text }) });
+export async function uploadImage(token: string, bytes: Uint8Array, type: string): Promise<string> {
+  const form = new FormData();
+  form.set('media', new Blob([new Uint8Array(bytes)], { type }), 'picture.' + type.split('/')[1]);
+  form.set('media_category', 'tweet_image');
+  const id = (await call(token, '/2/media/upload', { method: 'POST', body: form }))?.data?.id;
+  if (!id) throw new XError(502, 'X did not confirm the picture');
+  return String(id);
+}
+export const setAltText = (token: string, id: string, text: string) =>
+  call(token, '/2/media/metadata', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, metadata: { alt_text: { text } } }) });
+
+export async function createPost(token: string, text: string, idempotencyKey: string, mediaId: string | null = null): Promise<string> {
+  const r = await call(token, '/2/tweets', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey }, body: JSON.stringify(mediaId ? { text, media: { media_ids: [mediaId] } } : { text }) });
   if (!r?.data?.id) throw new XError(502, 'X did not confirm the post');
   return String(r.data.id);
 }

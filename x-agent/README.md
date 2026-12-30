@@ -71,6 +71,7 @@ Without X keys the app runs in manual mode: "Post on X" opens the post in X, and
 
 1. Create an app at [console.x.com](https://console.x.com) with OAuth 2.0, type **Web App** (confidential client), read and write.
 2. Add the callback URL `<APP_URL>/api/x/callback`. It must match exactly.
+   The app asks for `tweet.read tweet.write users.read offline.access media`; `media` is for pictures.
 3. Put the ID and secret in `X_CLIENT_ID` and `X_CLIENT_SECRET`, and restart. Open the app at exactly `APP_URL`.
 
 X charges per request. On 30 Dec 2026 its docs listed $0.015 per post, $0.20 per post with a link and $0.005 per post read.
@@ -82,11 +83,12 @@ Check [the current prices](https://docs.x.com/x-api/getting-started/pricing).
 - `ENCRYPTION_KEY` locks the stored X tokens. If you lose it, everyone has to connect X again.
 - On a normal server, `npm run build && npm start` runs the jobs too. On Vercel, `vercel.json` calls `/api/cron` every 5
   minutes, which needs a plan that allows it. Any other scheduler can call it with `Authorization: Bearer <CRON_SECRET>`.
-- "Your drafts are ready" emails need `RESEND_API_KEY` and `EMAIL_FROM`. Without them, the subject goes to the server log.
+- "Your drafts are ready" emails need `RESEND_API_KEY` and `EMAIL_FROM`. So do password resets and address
+  checks. Without them nothing is sent; `npm run dev` prints the emails, links included, in the terminal.
 
 ## Rules the code enforces
 
-- A post is sent only if a person approved that exact text. The database refuses anything else.
+- A post is sent only if a person approved that exact text. The database refuses anything else. Its picture is locked too.
 - At most 5 posts a day (or your lower limit), at least 2 hours apart, one link post a day, no hashtags, nothing nearly
   the same as a post from the last 90 days. Checked on approval and again just before posting.
 - No code exists to reply, like, follow, repost or send DMs.
@@ -101,12 +103,12 @@ Check [the current prices](https://docs.x.com/x-api/getting-started/pricing).
 | `lib/prompts.ts` | The researcher and writer prompts |
 | `lib/rules.ts`, `lib/posts.ts` | The rules, approval and posting |
 | `lib/jobs.ts` | Research, daily drafts, the clock |
-| `lib/x.ts` | The official X API |
+| `lib/x.ts`, `lib/images.ts` | The official X API, and pictures |
+| `lib/links.ts` | Password reset and email confirmation links |
 | `lib/tools.ts`, `lib/mcp.ts` | The open API and MCP server |
 
 `npm test` runs everything against a pretend AI and a pretend X (`tests/fake.mjs`). `npm run typecheck` checks types.
 
 ## Not built yet
 
-- Password reset by email, and email address checks at sign-up.
-- Uploading pictures or video. Drafts carry a media idea only, so add media by hand on X.
+- Video, GIFs, and more than one picture per post. Add those by hand on X.

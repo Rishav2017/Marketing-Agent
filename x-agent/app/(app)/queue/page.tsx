@@ -1,15 +1,15 @@
 import Link from 'next/link';
-import { PostByHand } from '@/components/draft';
+import { Picture, PostByHand } from '@/components/draft';
 import { ActionForm, Submit } from '@/components/form';
 import { cancelPost, movePost, reschedule } from '@/lib/actions';
 import { requireUser, xState } from '@/lib/auth';
 import { q } from '@/lib/db';
-import { manualBlock, type Post } from '@/lib/posts';
+import { imageUrl, manualBlock, SHOWN, type Post, type Shown } from '@/lib/posts';
 import { local, niceTime } from '@/lib/time';
 export const metadata = { title: 'Queue' };
 export default async function Queue() {
   const u = await requireUser(), x = await xState(u.id);
-  const all = await q<Post>(`select * from posts where user_id=$1 and source='ai' and status in ('approved','publishing','failed','missed') order by publish_at`, [u.id]);
+  const all = await q<Shown>(`select ${SHOWN} from posts where user_id=$1 and source='ai' and status in ('approved','publishing','failed','missed') order by publish_at`, [u.id]);
   const stuck = all.filter(p => ['failed', 'missed'].includes(p.status)), queue = all.filter(p => !stuck.includes(p));
   const blocks = await Promise.all(queue.map(p => x ? null : manualBlock(u.id, p, u)));
   const now = new Date();
@@ -23,12 +23,12 @@ export default async function Queue() {
       <p>Times are in {u.tz.replace(/_/g, ' ')}. {x?.status === 'connected' ? `Posts go out as @${x.username}.` : 'Open each post on X when its time comes.'}</p>
       {stuck.length > 0 && <section><h2>Needs your attention</h2><ul className="plain">{stuck.map(p => <li key={p.id} className="draft">
         <p className="msg warn">{p.status === 'missed' ? `The time for this post has passed (${niceTime(p.publish_at!, u.tz)}). Pick a new one if it has not been posted.` : p.error}</p>
-        <p className="post">{p.text}</p><div className="row"><When p={p} label="Pick a new time" /><Cancel p={p} label="Remove" /></div></li>)}</ul></section>}
+        <p className="post">{p.text}</p>{p.img && <Picture id={p.id} src={imageUrl(p)!} alt={p.alt ?? ''} removable />}<div className="row"><When p={p} label="Pick a new time" /><Cancel p={p} label="Remove" /></div></li>)}</ul></section>}
       {queue.length ? <ol className="plain queue">{queue.map((p, i) => <li key={p.id}>
         <time dateTime={p.publish_at!.toISOString()}>{p.status === 'publishing' ? 'Posting now' : niceTime(p.publish_at!, u.tz)}{p.publish_at! < now && p.status === 'approved' && <small>{x ? 'Due, waiting for its turn' : 'Time to post'}</small>}</time>
-        <div><p className="post">{p.text}</p>
+        <div><p className="post">{p.text}</p>{p.img && <Picture id={p.id} src={imageUrl(p)!} alt={p.alt ?? ''} />}
           {p.status === 'approved' && <>
-            {!x && <PostByHand id={p.id} text={p.text} blocked={blocks[i]} />}
+            {!x && <PostByHand id={p.id} text={p.text} blocked={blocks[i]} image={imageUrl(p)} />}
             <div className="row">
               <ActionForm action={movePost} className="row tight"><input type="hidden" name="id" value={p.id} />
                 <Submit name="dir" value="up" className="btn quiet small" disabled={i === 0}>Earlier</Submit><Submit name="dir" value="down" className="btn quiet small" disabled={i === queue.length - 1}>Later</Submit></ActionForm>

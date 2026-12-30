@@ -9,6 +9,8 @@ import { enqueue, rewrite, runJobs, tick } from '@/lib/jobs';
 import { approve, markPosted, move, publishDue, setStatus } from '@/lib/posts';
 import { readDueStats, results, syncOwnPosts } from '@/lib/stats';
 import { freshToken } from '@/lib/x';
+import { cleanImages, imageType, removeImage, saveImage } from '@/lib/images';
+import { sendReset, sendVerify, useLink } from '@/lib/links';
 
 let fake: any, u: any;
 beforeAll(async () => {
@@ -19,7 +21,7 @@ beforeAll(async () => {
 afterAll(() => fake.close());
 let n = 0;
 beforeEach(async () => {
-  Object.assign(fake.st, { aiQueue: [], ai: [], posts: [], idem: new Map(), postStatus: [], tweets: [], n: 0, refreshes: 0, calls: [], tweetFieldsOnly: false });
+  Object.assign(fake.st, { aiQueue: [], ai: [], posts: [], idem: new Map(), postStatus: [], tweets: [], n: 0, refreshes: 0, calls: [], tweetFieldsOnly: false, media: [], alts: [], mediaStatus: [] });
   await q('delete from users');
   [u] = await q(`insert into users (email, password_hash, tz, product_url, posts_per_day) values ($1,'x','UTC','https://a.com/',5) returning *`, [`t${n++}@a.com`]);
 });
@@ -105,4 +107,29 @@ it('the daily clock makes one drafts job per local day', async () => {
   await setup(); await q('delete from jobs'); const early = 'Pacific/Pago_Pago';
   await tick(); await tick(); const hour = new Date().getUTCHours(); expect((await q(`select * from jobs where kind='drafts'`)).length).toBe(hour >= 6 ? 1 : 0);
   await q(`update profiles set updated_at = now() - interval '8 days'`); await tick(); await tick(); expect((await q(`select * from jobs where kind='research'`)).length).toBe(hour >= 4 ? 1 : 0); void early;
+});
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+it('uploads a picture once, sends it with the post, and reuses it on a retry', async () => {
+  await connect(); const id = await add('A post with a picture'); await saveImage(u.id, id, PNG, 'A tiny dot'); await approve(u.id, id);
+  await expect(saveImage(u.id, id, PNG, '')).rejects.toThrow(); await expect(removeImage(u.id, id)).rejects.toThrow();
+  await due(id); fake.st.postStatus = [500]; await publishDue(); await due(id); await publishDue();
+  expect(fake.st.media).toHaveLength(1); expect(fake.st.posts).toEqual([{ text: 'A post with a picture', media: { media_ids: ['771'] } }]); expect(fake.st.alts).toEqual([{ id: '771', metadata: { alt_text: { text: 'A tiny dot' } } }]);
+  await cleanImages(); expect(await q('select 1 from post_images')).toHaveLength(1); await q(`update posts set posted_at=now()-interval '8 days'`); await cleanImages(); expect(await q('select 1 from post_images')).toHaveLength(0);
+});
+it('explains a missing picture permission and never posts without the approved picture', async () => {
+  await connect(); const id = await add('Needs its picture'); await saveImage(u.id, id, PNG, ''); await approve(u.id, id); await due(id); fake.st.mediaStatus = [403]; await publishDue();
+  expect(fake.st.posts).toHaveLength(0); expect((await list('failed'))[0].error).toMatch(/connect it again/); await removeImage(u.id, id); await approve(u.id, id); await due(id); await publishDue(); expect(fake.st.posts).toEqual([{ text: 'Needs its picture' }]);
+});
+it('checks picture files by content, size and owner', async () => {
+  const id = await add('Mine alone'); const [o] = await q(`insert into users (email,password_hash) values ('p@o.com','x') returning id`);
+  await expect(saveImage(o.id, id, PNG, '')).rejects.toThrow(); await expect(saveImage(u.id, id, Buffer.from('<svg onload=alert(1)>'), '')).rejects.toThrow(/JPG/); await expect(saveImage(u.id, id, Buffer.concat([PNG, Buffer.alloc(4e6)]), '')).rejects.toThrow(/4 MB/);
+  expect(imageType(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg'); expect(imageType(Buffer.from('GIF89a'))).toBeNull();
+});
+it('email links work once, for one purpose, and not after they expire', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {}); const last = () => String(log.mock.calls.at(-1)![0]).match(/token=([\w-]+)/)![1];
+  await sendReset('nobody@nowhere.com'); expect(log).not.toHaveBeenCalled();
+  await sendReset(u.email); const t = last(); expect(await useLink(t, 'verify')).toBeNull(); const both = await Promise.all([useLink(t, 'reset'), useLink(t, 'reset')]); expect(both.filter(Boolean)).toEqual([u.id]);
+  await sendReset(u.email); const old = last(); await sendReset(u.email); expect(await useLink(old, 'reset')).toBeNull(); await q(`update email_links set expires_at=now()`); expect(await useLink(last(), 'reset')).toBeNull();
+  await sendVerify(u.id); expect(await useLink(last(), 'verify')).toBe(u.id); log.mockRestore();
 });

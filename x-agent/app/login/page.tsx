@@ -19,6 +19,7 @@ export default async function Page() {
           
           <div><Submit busy="One moment">Log in</Submit></div>
         </ActionForm>
+        <p><Link href="/forgot">I forgot my password</Link></p>
         <p>New here? <Link href="/signup">Create an account</Link></p>
       </main>
     </>

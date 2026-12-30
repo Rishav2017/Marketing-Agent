@@ -3,6 +3,7 @@
 import { q, tx, type Q } from './db';
 import { Friendly } from './ai';
 import { cleanText, findDuplicate, findSlot, GAP_MS, links, mustReview, slotProblem, textProblem, type Busy } from './rules';
+import { mediaFor } from './images';
 import { local } from './time';
 import { createPost, freshToken, XError } from './x';
 
@@ -11,6 +12,10 @@ export type Post = {
   needs_review: boolean; has_link: boolean; approved_text: string | null; approved_at: Date | null; publish_at: Date | null; attempts: number; posted_at: Date | null;
   x_post_id: string | null; error: string | null; draft_date: string | null; created_at: Date;
 };
+/** For screens: posts plus the version and description of their picture, without the picture itself. */
+export type Shown = Post & { img: string | null; alt: string | null };
+export const SHOWN = `posts.*, (select extract(epoch from i.created_at)::bigint::text from post_images i where i.post_id=posts.id) img, (select i.alt from post_images i where i.post_id=posts.id) alt`;
+export const imageUrl = (p: Shown) => p.img && `/api/image/${p.id}?v=${p.img}`;
 type Limits = { tz: string; posts_per_day: number };
 
 const lock = async (q: Q, userId: string) => {
@@ -129,7 +134,7 @@ async function publishOne(userId: string, id: string) {
   let xId: string;
   try {
     const { token } = await freshToken(userId);
-    xId = await createPost(token, claimed.text, `${id}-${claimed.approved_at!.getTime()}`);
+    xId = await createPost(token, claimed.text, `${id}-${claimed.approved_at!.getTime()}`, await mediaFor(token, id));
   } catch (e) {
     const s = e instanceof XError ? e.status : 0, msg = (e as Error).message;
     const back = (secs: number, keepAttempt: boolean) => q(`update posts set status='approved', publish_at = greatest(publish_at, now() + make_interval(secs => $2::int)), attempts = attempts - $3::int, error=$4 where id=$1`,

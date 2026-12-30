@@ -6,6 +6,8 @@ import { Friendly } from './ai';
 import { endSession, requireUser, startSession, type SessionUser } from './auth';
 import { checkPassword, decrypt, hashPassword, sha256, token } from './crypto';
 import { q, tx, type Q } from './db';
+import { removeImage, saveImage } from './images';
+import { sendReset, sendVerify, useLink } from './links';
 import { enqueue, replyIdeas, rewrite, runJobs } from './jobs';
 import { approve, markPosted, move, saveText, setStatus } from './posts';
 import { LABEL, MANY, ONE, removedKey, same, type Item, type Key, type Profile } from './profile';
@@ -40,6 +42,7 @@ export async function signUp(_: State, f: FormData): Promise<State> {
   if (pw.length < 10 || pw.length > 200) return { error: 'Use a password with at least 10 characters.' };
   const [u] = await q('insert into users (email, password_hash, tz) values ($1,$2,$3) on conflict (email) do nothing returning id', [email, await hashPassword(pw), isTz(tz) && tz ? tz : 'UTC']);
   if (!u) return { error: 'There is already an account with this email. Log in instead.' };
+  after(() => sendVerify(u.id).catch(e => console.error('[email]', e.message)));
   await startSession(u.id);
   redirect('/start');
 }
@@ -55,6 +58,43 @@ export async function logIn(_: State, f: FormData): Promise<State> {
   }
   await startSession(u.id);
   redirect('/today');
+}
+/** At most 3 emails an hour to one address. Says yes for unknown addresses too, so nobody can test who has an account. */
+async function mayEmail(key: string) {
+  const [n] = await q(`select count(*)::int n from login_attempts where email=$1 and at > now() - interval '1 hour'`, [key]);
+  if (n.n >= 3) return false;
+  await q('insert into login_attempts (email) values ($1)', [key]);
+  return true;
+}
+export async function askReset(_: State, f: FormData): Promise<State> {
+  const email = str(f, 'email').toLowerCase().slice(0, 254);
+  if (!/^\S+@\S+\.\S+$/.test(email)) return { error: 'Enter a valid email address.' };
+  if (await mayEmail('reset:' + email)) after(() => sendReset(email).catch(e => console.error('[email]', e.message)));
+  return { ok: 'If there is an account with that email, a link is on its way. It works for 1 hour.' };
+}
+export async function resetPassword(_: State, f: FormData): Promise<State> {
+  const pw = String(f.get('password') ?? '');
+  if (pw.length < 10 || pw.length > 200) return { error: 'Use a password with at least 10 characters.' };
+  const hash = await hashPassword(pw), userId = await useLink(str(f, 'token'), 'reset');
+  if (!userId) return { error: 'This link has expired or was already used. Ask for a new one.' };
+  const [u] = await q('update users set password_hash=$2, verified=true where id=$1 returning email', [userId, hash]);
+  await q('delete from sessions where user_id=$1', [userId]);
+  await q('delete from login_attempts where email=$1', [u.email]);
+  await startSession(userId);
+  redirect('/today');
+}
+export async function confirmEmail(_: State, f: FormData): Promise<State> {
+  const userId = await useLink(str(f, 'token'), 'verify');
+  if (!userId) return { error: 'This link has expired or was already used. You can get a new one in Settings.' };
+  await q('update users set verified=true where id=$1', [userId]);
+  return { ok: 'Thank you. Your email is confirmed.' };
+}
+export async function resendVerify(_: State, _f: FormData) {
+  return run(async u => {
+    if (!await mayEmail('verify:' + u.email)) throw new Friendly('We already sent a few. Check your spam folder, or try again in an hour.');
+    await sendVerify(u.id);
+    return { ok: 'Sent. Check your inbox.' };
+  });
 }
 export async function logOut() { await endSession(); redirect('/'); }
 
@@ -168,6 +208,14 @@ export async function writeNow(_: State, _f: FormData) {
 }
 export async function editDraft(_: State, f: FormData) { return run(async u => { await saveText(u.id, id(f), str(f, 'text')); return { ok: 'Saved.' }; }); }
 export async function approveDraft(_: State, f: FormData) { return run(async u => ({ ok: `Approved for ${niceTime(await approve(u.id, id(f)), u.tz)}.` })); }
+export async function addImage(_: State, f: FormData) {
+  return run(async u => {
+    const file = f.get('image');
+    if (!(file instanceof File)) throw new Friendly('Choose a picture first.');
+    await saveImage(u.id, id(f), new Uint8Array(await file.arrayBuffer()), str(f, 'alt'));
+  });
+}
+export async function dropImage(_: State, f: FormData) { return run(u => removeImage(u.id, id(f))); }
 export async function skipDraft(_: State, f: FormData) { return run(u => setStatus(u.id, id(f), ['draft'], 'skipped')); }
 export async function rewriteDraft(_: State, f: FormData) { return run(async u => { await rewrite(u, id(f), str(f, 'instruction')); return { ok: 'Here is a new version.' }; }); }
 export async function reschedule(_: State, f: FormData) {

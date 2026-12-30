@@ -5,7 +5,7 @@ import { q } from './db';
 import { sha256, token } from './crypto';
 import { env } from './env';
 
-export type SessionUser = { id: string; email: string; tz: string; posts_per_day: number; product_url: string | null; user_notes: string };
+export type SessionUser = { id: string; email: string; tz: string; posts_per_day: number; product_url: string | null; user_notes: string; verified: boolean };
 const NAME = 'sid', DAYS = 30;
 
 export async function startSession(userId: string) {
@@ -21,7 +21,7 @@ export async function endSession() {
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
   const t = (await cookies()).get(NAME)?.value;
   if (!t) return null;
-  return (await q<SessionUser>(`select u.id, u.email, u.tz, u.posts_per_day, u.product_url, u.user_notes from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now()`, [sha256(t)]))[0] ?? null;
+  return (await q<SessionUser>(`select u.id, u.email, u.tz, u.posts_per_day, u.product_url, u.user_notes, u.verified from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now()`, [sha256(t)]))[0] ?? null;
 });
 export async function requireUser() { return (await currentUser()) ?? redirect('/login'); }
 

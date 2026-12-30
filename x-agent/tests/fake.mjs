@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 
 const fact = (value, source, needs_review = false) => ({ value, source, needs_review });
 export async function startFake(port = 0) {
-  const st = { ai: [], aiQueue: [], posts: [], tweets: [], idem: new Map(), postStatus: [], refreshes: 0, refresh: 'r0', access: 'a0', challenge: '', calls: [], tweetFieldsOnly: false, revoked: 0, n: 0, delay: 0 };
+  const st = { ai: [], aiQueue: [], posts: [], tweets: [], idem: new Map(), postStatus: [], refreshes: 0, refresh: 'r0', access: 'a0', challenge: '', calls: [], tweetFieldsOnly: false, revoked: 0, media: [], alts: [], mediaStatus: [], n: 0, delay: 0 };
   const T = [
     ['Our export button got 3 clicks last month.\n\nThe weekly email with the same file got opened every time.\n\nWe stopped polishing the button.', 'data'],
     ['Most onboarding tours get skipped on the second screen.\n\nWe cut ours down to one question: what are you trying to finish today?', 'insight'],
@@ -28,9 +28,9 @@ export async function startFake(port = 0) {
     return '```json\n' + JSON.stringify({ learned: input.STATS ? 'Short stories did better than your average. Link posts did worse.' : null, posts: T.map(([text, type], i) => ({ text: run ? `${tag} ${words[i]} ${words[i + 4]} ${text.slice(0, 40)}`.trim() : text, type, has_link: false, media_idea: i % 2 ? 'Screenshot of the board on a phone' : '', suggested_time: ['09:30', '12:00', '15:30', '18:00'][i], needs_review: false, why: 'Specific and easy to answer' })) }) + '\n```';
   };
   const server = http.createServer(async (req, res) => {
-    let raw = ''; for await (const c of req) raw += c;
+    const parts = []; for await (const c of req) parts.push(c); const raw = Buffer.concat(parts).toString('latin1');
     const u = new URL(req.url, 'http://x'), send = (s, b, h = {}) => { res.writeHead(s, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(b)); };
-    if (u.pathname.endsWith('/chat/completions')) { await new Promise(r => setTimeout(r, st.delay)); return send(200, { choices: [{ message: { content: ai(JSON.parse(raw)) } }] }); }
+    if (u.pathname.endsWith('/chat/completions')) { await new Promise(r => setTimeout(r, st.delay)); return send(200, { choices: [{ message: { content: ai(JSON.parse(Buffer.concat(parts).toString())) } }] }); }
     st.calls.push(req.method + ' ' + u.pathname);
     if (u.pathname === '/authorize') { st.challenge = u.searchParams.get('code_challenge'); res.writeHead(302, { location: `${u.searchParams.get('redirect_uri')}?code=good&state=${u.searchParams.get('state')}` }); return res.end(); }
     if (u.pathname === '/2/oauth2/revoke') { st.revoked++; return send(200, { revoked: true }); }
@@ -46,10 +46,12 @@ export async function startFake(port = 0) {
     if (u.pathname === '/2/users/me') return send(200, { data: { id: '42', username: 'weekboard', name: 'Weekboard', description: 'Plan your week' } });
     if (u.pathname === '/2/tweets' && req.method === 'POST') {
       const s = st.postStatus.shift(); if (s) return send(s, { detail: 'fake error ' + s }, s === 429 ? { 'retry-after': '1800' } : {});
-      const k = req.headers['idempotency-key'], body = JSON.parse(raw);
+      const k = req.headers['idempotency-key'], body = JSON.parse(Buffer.concat(parts).toString());
       if (!st.idem.has(k)) { st.idem.set(k, String(9000000 + st.posts.length)); st.posts.push(body); }
       return send(201, { data: { id: st.idem.get(k), text: body.text } });
     }
+    if (u.pathname === '/2/media/upload') { const s = st.mediaStatus.shift(); if (s) return send(s, { detail: 'no media' }); if (!/name="media"; filename/.test(raw) || !/name="media_category"\r\n\r\ntweet_image/.test(raw)) return send(400, { detail: 'bad form' }); st.media.push(raw.length); return send(200, { data: { id: '77' + st.media.length } }); }
+    if (u.pathname === '/2/media/metadata') { st.alts.push(JSON.parse(raw)); return send(200, { data: {} }); }
     const field = st.tweetFieldsOnly ? 'tweet.fields' : 'post.fields';
     if (!u.searchParams.has(field)) return send(400, { detail: 'unknown parameter' });
     const m = { impression_count: 500, like_count: 12, reply_count: 3, retweet_count: 1, quote_count: 0, bookmark_count: 2 };

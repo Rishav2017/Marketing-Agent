@@ -1,7 +1,7 @@
 import { KeyMaker } from '@/components/misc';
 import { ActionForm, Submit } from '@/components/form';
 import { XNotice } from '@/components/xnotice';
-import { deleteEverything, disconnectX, logOut, removeKey, saveSettings } from '@/lib/actions';
+import { deleteEverything, disconnectX, logOut, removeKey, resendVerify, saveSettings } from '@/lib/actions';
 import { requireUser, xState } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -21,12 +21,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div><Submit busy="Saving">Save</Submit></div></ActionForm></section>
       <section><h2>X account</h2><XNotice code={notice} />
         {x ? <><p>{x.status === 'connected' ? `Connected as @${x.username}.` : `@${x.username} needs to be connected again.`}</p><div className="row">{x.status !== 'connected' && <a className="btn" href="/api/x/connect">Connect again</a>}<ActionForm action={disconnectX}><Submit className="btn quiet" busy="Disconnecting">Disconnect X</Submit></ActionForm></div></>
-          : env.xReady ? <><p>Connect once. Approved posts then go out on time, and the numbers come in on their own.</p><a className="btn" href="/api/x/connect">Connect X</a></>
+          : env.xReady ? <><p>Connect once. Approved posts then go out on time, and the numbers come in on their own. X will ask you to allow reading, posting and adding pictures.</p><a className="btn" href="/api/x/connect">Connect X</a></>
           : <p>Connecting X is not available here yet. You post with one click on X instead.</p>}</section>
       <section><h2>Connect other tools</h2><p>Let Claude or your marketing agent read your profile and results, and add drafts. They can never approve or post. That stays with you.</p>
         <ul className="plain keys">{keys.map(k => <li key={k.id}><span><b>{k.name}</b> <small>{k.last_used_at ? `last used ${day(k.last_used_at)}` : 'not used yet'}</small></span><ActionForm action={removeKey}><input type="hidden" name="id" value={k.id} /><Submit className="btn quiet small danger">Remove</Submit></ActionForm></li>)}</ul>
         <KeyMaker mcpUrl={env.appUrl + '/api/mcp'} /></section>
-      <section><h2>Account</h2><p>You are logged in as {u.email}.</p><form action={logOut}><button className="btn quiet">Log out</button></form></section>
+      <section><h2>Account</h2><p>You are logged in as {u.email}.</p>{!u.verified && <><p>Confirm this address to get an email when your drafts are ready.</p><ActionForm action={resendVerify}><Submit className="btn quiet" busy="Sending">Send the confirmation email</Submit></ActionForm><br /></>}<form action={logOut}><button className="btn quiet">Log out</button></form></section>
       <section><h2>Delete my data</h2><p>This deletes your account, profile, drafts, queue and results for good. Posts already on X stay there.</p>
         <ActionForm action={deleteEverything} className="stack"><label htmlFor="sure">Type <b>delete</b> to confirm</label><input id="sure" name="sure" autoComplete="off" autoCapitalize="none" /><div><Submit className="btn quiet danger" busy="Deleting">Delete everything</Submit></div></ActionForm></section>
     </div>

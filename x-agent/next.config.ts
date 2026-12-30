@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 const config: NextConfig = {
   serverExternalPackages: ['@electric-sql/pglite', 'pg'],
   allowedDevOrigins: ['127.0.0.1'],
+  experimental: { serverActions: { bodySizeLimit: '4.4mb' } },
   turbopack: { root: __dirname },
   async headers() {
     return [{ source: '/:path*', headers: [

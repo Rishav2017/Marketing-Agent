@@ -53,11 +53,11 @@ p { margin: 8px 0; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--fg); font-weight: 500; }
 .nav-item:hover { background: var(--soft); text-decoration: none; }
 .nav-item.active { background: var(--soft); color: var(--fg); }
-.settings { position: relative; padding-top: 12px; border-top: 1px solid var(--line); }
-button.settings-btn { width: 100%; justify-content: flex-start; border: 0; background: none; }
-button.settings-btn:hover, button.settings-btn[aria-expanded="true"] { background: var(--soft); }
+.settings { position: relative; display: flex; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.user-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.settings button.icon-btn { border-radius: 8px; }
+.settings button.icon-btn:hover, .settings button.icon-btn[aria-expanded="true"] { background: var(--soft); color: var(--fg); }
 .settings-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; display: grid; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
-.settings-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .settings-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
 .theme-seg button { justify-self: stretch; padding: 6px 4px; border: 0; background: none; color: var(--muted); font-size: 13px; }

@@ -1,9 +1,9 @@
 "use client";
 
+import { LogOut, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "@/app/actions";
 import { THEME_COOKIE, THEMES, type Theme } from "@/app/theme";
-import { Icon } from "@/app/ui";
 
 const LABELS: Record<Theme, string> = { light: "Light", dark: "Dark", system: "System" };
 
@@ -13,7 +13,7 @@ function applyTheme(theme: Theme) {
   document.cookie = `${THEME_COOKIE}=${theme}; path=/; max-age=31536000; samesite=lax`;
 }
 
-/** The settings button at the foot of the sidebar: theme and log out. */
+/** The foot of the sidebar: who is signed in, and a settings button for theme and log out. */
 export function SettingsMenu({ email, initialTheme }: { email: string; initialTheme: Theme }) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState(initialTheme);
@@ -44,9 +44,6 @@ export function SettingsMenu({ email, initialTheme }: { email: string; initialTh
     <div className="settings" ref={root}>
       {open && (
         <div className="settings-menu" role="menu">
-          <div className="settings-email" title={email}>
-            {email}
-          </div>
           <div className="settings-label">Theme</div>
           <div className="theme-seg" role="radiogroup" aria-label="Theme">
             {THEMES.map((t) => (
@@ -57,13 +54,17 @@ export function SettingsMenu({ email, initialTheme }: { email: string; initialTh
           </div>
           <form action={signOut}>
             <button className="settings-item" role="menuitem">
-              <Icon name="out" /> Log out
+              <LogOut size={18} aria-hidden /> Log out
             </button>
           </form>
         </div>
       )}
-      <button type="button" className="nav-item settings-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Icon name="gear" /> Settings
+      <span className="avatar">{email.slice(0, 1).toUpperCase()}</span>
+      <span className="user-email" title={email}>
+        {email}
+      </span>
+      <button type="button" className="icon-btn" title="Settings" aria-label="Settings" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Settings size={18} aria-hidden />
       </button>
     </div>
   );

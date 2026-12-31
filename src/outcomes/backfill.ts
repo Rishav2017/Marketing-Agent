@@ -12,6 +12,25 @@ const POSTS = [
 ] as const;
 
 /**
+ * Runs syncOutcomes only when something measurable happened after the last recording: a position
+ * check, a publication or a post. One cheap query otherwise, so it can run on every brain pass.
+ * Ad results are not looked at here; "Update outcomes" brings those in.
+ */
+export async function syncOutcomesIfStale(tx: Tx, orgId: string): Promise<boolean> {
+  const [{ stale }] = await tx.query<{ stale: boolean }>(
+    `select coalesce(greatest(
+              (select max(checked_at) from keyword_positions where position is not null),
+              (select max(published_at) from publications),
+              (select max(decided_at) from linkedin_posts where status = 'posted' and posted_via in ('api', 'manual')),
+              (select max(decided_at) from facebook_posts where status = 'posted' and posted_via in ('api', 'manual')),
+              (select max(decided_at) from x_posts where status = 'posted' and posted_via in ('api', 'manual'))
+            ) > coalesce((select max(recorded_at) from outcomes where source in ('markie', 'position_check')), '-infinity'), false) as stale`,
+  );
+  if (stale) await syncOutcomes(tx, orgId);
+  return stale;
+}
+
+/**
  * Brings outcomes up to date from what Markie already holds: publication dates, position
  * checks and ad results. Reads only Markie's own tables, calls nothing outside and no model,
  * and can be run any number of times (each measurement replaces itself).

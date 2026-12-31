@@ -685,3 +685,6 @@ button.offer-cta:hover { filter: brightness(1.08); }
 .outcomes strong { font-weight: 550; overflow-wrap: anywhere; }
 #outcomes .card-head { flex-wrap: wrap; }
 #outcomes .card-head > div { flex: 1 1 260px; min-width: 0; }
+.slips { display: grid; gap: 6px; margin-bottom: 10px; }
+.slips ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.priority-note { margin-top: -4px; }

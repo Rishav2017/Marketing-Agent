@@ -1,6 +1,7 @@
 import { canRetry } from "../handoffs/audit-to-article";
 import { readQuery } from "../reddit/searches";
 import type { BoardResult } from "./board";
+import { citeTrend, CLICK_WINDOW_DAYS, MOVED_PLACES, NO_OUTCOMES, sharedTokens, type OutcomeSignals } from "./outcomes";
 
 /**
  * The rules table: which kind of result can become which agent's input, and the
@@ -24,7 +25,12 @@ export type Draft = {
   evidence: BoardResult[];
 };
 
-export type RuleContext = { now: Date; freshScans: boolean };
+/**
+ * `outcomes` is this organisation's own outcome history, worked out once per pass by runBrain.
+ * A rule may use it to decide and must cite its figures in the proposal's reason. The proposal's
+ * `evidence` stays board results (the article), because depth, and so the limit on chains, comes from them.
+ */
+export type RuleContext = { now: Date; freshScans: boolean; outcomes?: OutcomeSignals };
 
 export type Rule = {
   id: string;
@@ -43,6 +49,11 @@ export const STALE_POSITIONS_DAYS = 7;
 /** Only a recently published article suggests a LinkedIn post, and only a couple at a time. */
 export const LINKEDIN_ARTICLE_DAYS = 14;
 export const LINKEDIN_ARTICLES_AT_ONCE = 2;
+/** Page one, below the top three: where a supporting article is worth writing for a climber. */
+export const PAGE_ONE = { from: 4, to: 10 };
+/** "No recent post": none on the same topic on that network in this many days. */
+export const RECENT_POST_DAYS = 28;
+export const CLICK_POSTS_AT_ONCE = 2;
 /** Page two of Google: close enough that one good article can move it onto page one. */
 export const STRIKING = { from: 11, to: 20 };
 
@@ -86,6 +97,29 @@ export function isUtilityPage(url: string, title: string): boolean {
   const last = (segments.at(-1) ?? "").replace(/\.[a-z0-9]+$/i, "");
   return UTILITY_SEGMENT.test(last) || UTILITY_TITLE.test(title.trim());
 }
+
+/**
+ * Articles whose clicks from search are above this organisation's own median, most clicks first,
+ * with no post about them on the network in RECENT_POST_DAYS.
+ */
+function clickWinners(board: BoardResult[], ctx: RuleContext, postKind: string, olderThanDays: number) {
+  const { clicks, medianClicks } = ctx.outcomes ?? NO_OUTCOMES;
+  if (medianClicks === null) return [];
+  const recent = new Set(
+    of(board, postKind)
+      .filter((p) => ctx.now.getTime() - p.at.getTime() <= RECENT_POST_DAYS * DAY)
+      .map((p) => text(p.data.topic).toLowerCase()),
+  );
+  return of(board, "article")
+    .filter((a) => a.data.status === "published" && ctx.now.getTime() - a.at.getTime() > olderThanDays * DAY)
+    .map((a) => ({ a, clicks: clicks.get(text(a.data.runId)) ?? 0, topic: a.summary.slice(0, 200) }))
+    .filter((w) => w.clicks > medianClicks && !recent.has(w.topic.toLowerCase()))
+    .sort((x, y) => y.clicks - x.clicks || x.a.key.localeCompare(y.a.key))
+    .slice(0, CLICK_POSTS_AT_ONCE)
+    .map((w) => ({ ...w, median: medianClicks }));
+}
+const clicksReason = (w: { topic: string; clicks: number; median: number }, network: string) =>
+  `“${w.topic}” had ${w.clicks} clicks from search in the last ${CLICK_WINDOW_DAYS} days; the median for your articles is ${w.median}. There has been no ${network} post about it in the last ${RECENT_POST_DAYS} days. You post it yourself.`;
 
 const ARTICLE_FIELDS: Editable[] = [
   { name: "topic", label: "Topic" },
@@ -221,6 +255,52 @@ export const RULES: readonly Rule[] = [
     },
   },
   {
+    // An article that climbed onto page one gets a SUPPORTING article: a different, related
+    // keyword the organisation already tracks, never the climbing keyword again (two articles on
+    // one keyword compete with each other). A keyword still on page two is the page-two rule's;
+    // there a climb only moves that suggestion up the list (see priorityOf).
+    id: "climber-supporting-article",
+    reads: "article",
+    capability: "seo-article",
+    propose(board, ctx) {
+      const written = new Set(liveArticles(board).map((a) => text(a.data.keyword).toLowerCase()));
+      const published = new Map(of(board, "article").filter((a) => a.data.status === "published").map((a) => [text(a.data.runId), a]));
+      const used = new Set<string>();
+      const out: Draft[] = [];
+      const climbs = (ctx.outcomes ?? NO_OUTCOMES).trends
+        .filter((t) => t.gained >= MOVED_PLACES && t.latest >= PAGE_ONE.from && t.latest <= PAGE_ONE.to && published.has(t.runId))
+        .sort((a, b) => b.gained - a.gained || a.keyword.localeCompare(b.keyword) || a.runId.localeCompare(b.runId));
+      for (const t of climbs) {
+        const article = published.get(t.runId)!;
+        const head = new Set([t.keyword.toLowerCase(), text(article.data.keyword).toLowerCase()]);
+        // A related keyword the organisation tracks, with no article, that is not on pages one or two.
+        const [candidate] = of(board, "keyword_position")
+          .map((k) => ({ k, keyword: text(k.data.keyword), shared: sharedTokens(text(k.data.keyword), t.keyword) }))
+          .filter((c) => c.shared.length > 0 && !head.has(c.keyword.toLowerCase()))
+          .filter((c) => !written.has(c.keyword.toLowerCase()) && !used.has(c.keyword.toLowerCase()))
+          .filter((c) => c.k.score === null || c.k.score > STRIKING.to)
+          .sort((a, b) => b.shared.length - a.shared.length || a.keyword.localeCompare(b.keyword));
+        if (!candidate) continue; // No related keyword on record: nothing is invented.
+        used.add(candidate.keyword.toLowerCase());
+        out.push({
+          key: `${t.runId}:${t.keyword.toLowerCase()}`,
+          title: "Write a supporting article for one that is climbing",
+          reason: `“${article.summary}” moved for “${t.keyword}”: position ${citeTrend(t)}. A supporting article on the related keyword “${candidate.keyword}”, which you track and have not written about, strengthens it. It targets a different keyword, so the two do not compete.`,
+          input: {
+            topic: candidate.keyword[0].toUpperCase() + candidate.keyword.slice(1),
+            keyword: candidate.keyword,
+            competitors: [],
+            source: { kind: "supporting_article", runId: t.runId, keyword: t.keyword },
+          },
+          editable: ARTICLE_FIELDS,
+          // The article is the evidence: its depth is what stops article → climb → article for ever.
+          evidence: [article, candidate.k],
+        });
+      }
+      return out;
+    },
+  },
+  {
     id: "stale-positions",
     reads: "position_check",
     capability: "seo-positions",
@@ -258,6 +338,37 @@ export const RULES: readonly Rule[] = [
           editable: [{ name: "topic", label: "Topic" }],
           evidence: [a],
         }));
+    },
+  },
+  {
+    // Older than the rule above covers, so one article is never suggested for LinkedIn by both.
+    id: "clicks-linkedin-post",
+    reads: "article",
+    capability: "linkedin-posts",
+    propose(board, ctx) {
+      return clickWinners(board, ctx, "linkedin_post", LINKEDIN_ARTICLE_DAYS).map((w) => ({
+        key: w.a.key,
+        title: "Write a LinkedIn post about an article that earns clicks",
+        reason: clicksReason(w, "LinkedIn"),
+        input: { count: 1, tone: "thought_leader", topic: w.topic },
+        editable: [{ name: "topic", label: "Topic" }],
+        evidence: [w.a],
+      }));
+    },
+  },
+  {
+    id: "clicks-x-post",
+    reads: "article",
+    capability: "x-posts",
+    propose(board, ctx) {
+      return clickWinners(board, ctx, "x_post", 0).map((w) => ({
+        key: w.a.key,
+        title: "Write an X post about an article that earns clicks",
+        reason: clicksReason(w, "X"),
+        input: { count: 1, tone: "insightful", topic: w.topic },
+        editable: [{ name: "topic", label: "Topic" }],
+        evidence: [w.a],
+      }));
     },
   },
 ];

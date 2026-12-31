@@ -1,6 +1,8 @@
 import type { Capability } from "../capability";
 import type { Db, Tx } from "../db/client";
+import { syncOutcomesIfStale } from "../outcomes/backfill";
 import { loadBoard, refreshBoard } from "./board";
+import { loadOutcomeSignals, priorityOf } from "./outcomes";
 import { RULES, type Editable, type Rule, type RuleContext } from "./rules";
 
 /** A chain stops here: results this deep, or deeper, propose nothing more. */
@@ -18,6 +20,9 @@ export type Proposal = {
   editable: Editable[];
   evidence: { id: string; kind: string; summary: string; subject: string }[];
   depth: number;
+  /** 0 unless this organisation's outcomes moved it up; then `priorityReason` says which figures did. */
+  priority: number;
+  priorityReason: string | null;
   status: "proposed" | "starting" | "started" | "dismissed" | "withdrawn";
   lastError: string | null;
   startedPath: string | null;
@@ -36,6 +41,8 @@ type Row = {
   editable: Editable[];
   evidence: Proposal["evidence"];
   depth: number;
+  priority: number;
+  priority_reason: string | null;
   status: Proposal["status"];
   last_error: string | null;
   started_path: string | null;
@@ -43,7 +50,7 @@ type Row = {
   decided_at: Date | null;
   created_at: Date;
 };
-const COLUMNS = `id, rule, capability, title, reason, input, editable, evidence, depth, status, last_error, started_path, decided_by, decided_at, created_at`;
+const COLUMNS = `id, rule, capability, title, reason, input, editable, evidence, depth, priority, priority_reason, status, last_error, started_path, decided_by, decided_at, created_at`;
 const toProposal = (r: Row): Proposal => ({
   id: r.id,
   rule: r.rule,
@@ -54,6 +61,8 @@ const toProposal = (r: Row): Proposal => ({
   editable: r.editable,
   evidence: r.evidence,
   depth: r.depth,
+  priority: r.priority,
+  priorityReason: r.priority_reason,
   status: r.status,
   lastError: r.last_error,
   startedPath: r.started_path,
@@ -69,6 +78,9 @@ const toProposal = (r: Row): Proposal => ({
  * - Evidence at MAX_DEPTH proposes nothing: agents cannot feed each other for ever.
  * - A proposal whose evidence is gone (the page was fixed, the article now exists)
  *   is withdrawn, and comes back if the evidence does.
+ * - Outcomes are inputs to the rules, read once per pass for this organisation. Rules still decide.
+ * - One keyword gets one article suggestion: when two rules propose an article for the same
+ *   keyword, the rule earlier in the table keeps it and the later one proposes nothing for it.
  */
 export async function runBrain(
   tx: Tx,
@@ -81,13 +93,27 @@ export async function runBrain(
   await refreshBoard(tx, orgId, capabilities);
   const board = await loadBoard(tx);
   const known = new Set(capabilities.map((c) => c.id));
+  // Outcomes from Markie's own tables are brought up to date first (no outside call, no model).
+  await syncOutcomesIfStale(tx, orgId);
+  const outcomes = ctx.outcomes ?? (await loadOutcomeSignals(tx, ctx.now));
+  ctx = { ...ctx, outcomes };
+  /** Article keywords already proposed in this pass, and by which rule. */
+  const articleKeywords = new Map<string, string>();
 
   for (const rule of rules) {
     if (!known.has(rule.capability)) continue;
     const drafts = rule
       .propose(board, ctx)
       .map((draft) => ({ draft, depth: Math.max(0, ...draft.evidence.map((e) => e.depth)) }))
-      .filter(({ depth }) => depth < MAX_DEPTH);
+      .filter(({ depth }) => depth < MAX_DEPTH)
+      .filter(({ draft }) => {
+        if (rule.capability !== "seo-article") return true;
+        const keyword = typeof draft.input.keyword === "string" ? draft.input.keyword.trim().toLowerCase() : "";
+        if (!keyword) return true;
+        const holder = articleKeywords.get(keyword) ?? rule.id;
+        articleKeywords.set(keyword, holder);
+        return holder === rule.id;
+      });
     const keys = drafts.map(({ draft }) => draft.key);
 
     await tx.query(
@@ -103,8 +129,13 @@ export async function runBrain(
 
     for (const { draft, depth } of drafts) {
       const evidence = draft.evidence.map((e) => ({ id: e.id, kind: e.kind, summary: e.summary, subject: e.subject }));
-      const values = [rule.id, draft.key, draft.title, draft.reason, JSON.stringify(draft.input), JSON.stringify(draft.editable), JSON.stringify(evidence), depth];
-      const set = `title = $3, reason = $4, input = $5::text::jsonb, editable = $6::text::jsonb, evidence = $7::text::jsonb, depth = $8, updated_at = now()`;
+      // Only article suggestions are ordered by outcomes: the comparison is between keywords.
+      const { priority, reason: priorityReason } =
+        rule.capability === "seo-article" && rule.id !== "climber-supporting-article" && typeof draft.input.keyword === "string"
+          ? priorityOf(draft.input.keyword, outcomes)
+          : { priority: 0, reason: null };
+      const values = [rule.id, draft.key, draft.title, draft.reason, JSON.stringify(draft.input), JSON.stringify(draft.editable), JSON.stringify(evidence), depth, priority, priorityReason];
+      const set = `title = $3, reason = $4, input = $5::text::jsonb, editable = $6::text::jsonb, evidence = $7::text::jsonb, depth = $8, priority = $9, priority_reason = $10, updated_at = now()`;
       // Keep an open proposal current. One a person decided is never touched.
       const open = await tx.query(`update brain_proposals set ${set} where rule = $1 and key = $2 and status = 'proposed' returning id`, values);
       if (open.length) continue;
@@ -118,8 +149,8 @@ export async function runBrain(
         continue;
       }
       const added = await tx.query(
-        `insert into brain_proposals (org_id, rule, key, capability, title, reason, input, editable, evidence, depth)
-         values ($9, $1, $2, $10, $3, $4, $5::text::jsonb, $6::text::jsonb, $7::text::jsonb, $8)
+        `insert into brain_proposals (org_id, rule, key, capability, title, reason, input, editable, evidence, depth, priority, priority_reason)
+         values ($11, $1, $2, $12, $3, $4, $5::text::jsonb, $6::text::jsonb, $7::text::jsonb, $8, $9, $10)
          on conflict (org_id, rule, key) do nothing returning id`,
         [...values, orgId, rule.capability],
       );
@@ -130,7 +161,7 @@ export async function runBrain(
 
 export async function listProposals(tx: Tx): Promise<Proposal[]> {
   const rows = await tx.query<Row>(
-    `select ${COLUMNS} from brain_proposals where status <> 'withdrawn' order by (status = 'proposed') desc, coalesce(decided_at, created_at) desc limit 100`,
+    `select ${COLUMNS} from brain_proposals where status <> 'withdrawn' order by (status = 'proposed') desc, (case when status = 'proposed' then priority else 0 end) desc, coalesce(decided_at, created_at) desc limit 100`,
   );
   return rows.map(toProposal);
 }

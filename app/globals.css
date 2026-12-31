@@ -683,3 +683,5 @@ button.offer-cta:hover { filter: brightness(1.08); }
 .outcomes li { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
 .outcomes li:first-child { border-top: 0; }
 .outcomes strong { font-weight: 550; overflow-wrap: anywhere; }
+#outcomes .card-head { flex-wrap: wrap; }
+#outcomes .card-head > div { flex: 1 1 260px; min-width: 0; }

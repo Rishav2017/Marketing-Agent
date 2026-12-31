@@ -11,6 +11,9 @@
  *   number from one check; `search_position` is Search Console's average for the day.
  * - minor: money in the minor unit of its currency (cents for USD, yen for JPY), with the
  *   ISO currency code on the row. Never major units, never without a currency.
+ *   The outcomes table enforces this by metric name (the currency check in
+ *   supabase/migrations/20270118000000_outcomes.sql): a new money metric needs a migration
+ *   that adds it to that check, or its inserts fail.
  *
  * Days are on the source's own calendar: UTC for Markie's own events and position checks,
  * Pacific time for Search Console, the property's time zone for Analytics, and the ad

@@ -28,6 +28,8 @@ create table outcomes (
   detail jsonb not null default '{}',
   recorded_at timestamptz not null default now(),
   check ((artifact_type = 'unattributed') = (attribution <> 'matched')),
+  -- Keep in step with src/outcomes/metrics.ts: every metric with unit "minor" must be listed here.
+  -- A new money metric that is missing from this check fails its inserts.
   check ((metric = 'ad_spend') = (currency is not null)),
   -- Recording the same measurement again replaces it: no duplicates, whatever is re-run.
   unique (org_id, artifact_type, artifact_id, metric, dimension, day, source)

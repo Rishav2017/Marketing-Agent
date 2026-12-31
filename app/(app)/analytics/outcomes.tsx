@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { citeTrend, loadOutcomeSignals, MOVED_PLACES } from "@/src/brain/outcomes";
 import { getDeps } from "@/src/deps";
 import { METRICS } from "@/src/outcomes/metrics";
 import { outcomeSummary, type MetricSummary } from "@/src/outcomes/read";
@@ -37,7 +38,11 @@ export async function OutcomesCard({ orgId, update, updated, search }: { orgId: 
     const titles = await tx.query<{ id: string; topic: string }>(`select id, topic from runs where id = any($1::uuid[])`, [
       summary.artifacts.filter((a) => a.artifactType === "article").map((a) => a.artifactId),
     ]);
-    return { ...summary, titles: new Map(titles.map((t) => [t.id, t.topic])) };
+    // Read-only: an article that lost places. Nothing is proposed for it yet.
+    const slips = (await loadOutcomeSignals(tx, new Date(`${to}T00:00:00Z`))).trends
+      .filter((t) => -t.gained >= MOVED_PLACES)
+      .sort((a, b) => a.gained - b.gained || a.keyword.localeCompare(b.keyword));
+    return { ...summary, slips, titles: new Map(titles.map((t) => [t.id, t.topic])) };
   });
   const href = (type: string, id: string) => (type === "article" ? `/runs/${id}` : type === "ad_plan" ? `/ads?plan=${id}` : null);
 
@@ -56,6 +61,19 @@ export async function OutcomesCard({ orgId, update, updated, search }: { orgId: 
         <p className="card ok-note">
           Updated: {updated} measurements on record. {SEARCH_NOTES[search ?? ""] ?? ""}
         </p>
+      )}
+      {d.slips.length > 0 && (
+        <div className="card warn-note slips">
+          <strong>{d.slips.length === 1 ? "One article lost places" : `${d.slips.length} articles lost places`}</strong>
+          <ul>
+            {d.slips.map((t) => (
+              <li key={`${t.runId}-${t.keyword}`}>
+                <Link href={`/runs/${t.runId}`}>{d.titles.get(t.runId) ?? "Article"}</Link> for “{t.keyword}”: position {citeTrend(t)}.
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">For your attention only. Markie has no agent that refreshes an existing article yet, so nothing is suggested.</p>
+        </div>
       )}
       {d.artifacts.length === 0 && d.unattributed.length === 0 ? (
         <p className="muted small">Nothing measured yet. Press “Update outcomes” after publishing, checking positions or reading ad results.</p>

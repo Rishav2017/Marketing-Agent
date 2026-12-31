@@ -38,6 +38,7 @@ function Suggestion({ p, blocked }: { p: Proposal; blocked: boolean }) {
       </div>
       <h3>{p.title}</h3>
       <p>{p.reason}</p>
+      {p.priorityReason && <p className="muted small priority-note">{p.priorityReason}</p>}
       {p.evidence.length > 0 && (
         <ul className="evidence">
           {p.evidence.map((e) => (

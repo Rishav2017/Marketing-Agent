@@ -6,12 +6,20 @@ const short = z.string().max(300);
 const medium = z.string().max(1500);
 
 /** What started a run, when it was not typed in by hand. Set by server code only. */
-export const RunSource = z.object({
-  kind: z.literal("audit_finding"),
-  auditId: z.guid(),
-  issueCode: z.string().min(1).max(60),
-  url: z.string().min(1).max(2000),
-});
+export const RunSource = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("audit_finding"),
+    auditId: z.guid(),
+    issueCode: z.string().min(1).max(60),
+    url: z.string().min(1).max(2000),
+  }),
+  // A supporting article for one that is climbing: which article, and the keyword it climbs for.
+  z.object({
+    kind: z.literal("supporting_article"),
+    runId: z.guid(),
+    keyword: z.string().min(2).max(100),
+  }),
+]);
 export type RunSource = z.infer<typeof RunSource>;
 
 export const RunInput = z.object({

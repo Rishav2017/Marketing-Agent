@@ -552,3 +552,18 @@ article) and `stale-positions`.
 - **Screen:** Analytics → Outcomes, with an "Update outcomes" button.
 
 Not proven: the Search Console and Analytics collector has only run against stand-in responses.
+
+## The brain reads outcomes
+
+Rules still decide; outcomes are inputs. `runBrain` works out `OutcomeSignals` once per pass, inside the organisation's transaction, and hands them to the rules as `ctx.outcomes` (`src/brain/outcomes.ts`). Only measurements matched to exactly one article are read. No model is called.
+
+- **Evidence and depth:** an outcome-informed proposal keeps the article's board result as `evidence`, so the depth limit still ends article → climb → article chains. The outcome figures are cited in the reason ("position 14 on 5 Jan → 8 on 19 Jan").
+- **`climber-supporting-article`:** an article gained 3 or more places for a keyword and now stands at 4 to 10. Proposes an article on a *different* keyword: one the organisation tracks, that shares a word with the climbing keyword, has no article, and is not on pages one or two. No such keyword, no proposal. The run records `source: { kind: "supporting_article", runId, keyword }`.
+- **`clicks-linkedin-post`, `clicks-x-post`:** an article's clicks from search over 28 days are above the organisation's own median (at least 3 articles with data), and there was no post on that topic on that network in 28 days. Articles younger than 14 days are left to `article-linkedin-post`.
+- **Order:** `brain_proposals.priority` (0, 10 or 20) and `priority_reason`. An article suggestion whose keyword is itself climbing gets 20; one that shares a word with a climbing keyword gets 10. `listProposals` orders open suggestions by it. A climb on page two only reorders; it proposes nothing new.
+- **One keyword, one article suggestion:** when two rules propose an article for the same keyword in a pass, the rule earlier in `RULES` keeps it.
+- **Minimum evidence:** a trend needs two readings at least 7 days apart, within 90 days.
+- **Slips:** an article that lost 3 or more places is listed on Analytics → Outcomes. Nothing is proposed, because no agent refreshes an existing article yet.
+- **Freshness:** each pass runs `syncOutcomesIfStale`, which re-reads Markie's own tables only when a position check, publication or post is newer than the last recording.
+
+Not built: the supporting article's draft does not yet link to the climbing article. The relationship is recorded on the run only.

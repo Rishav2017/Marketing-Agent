@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { startAudit, startRun } from "@/app/actions";
+import { startAudit, startRun, updateOutcomes } from "@/app/actions";
 import { ago, DuplicateArticleWarning, Icon, PageHeader, Stat, StatusPill, statusTone } from "@/app/ui";
 import { issue } from "@/src/audit/issues";
 import { requireSession } from "@/src/auth";
 import { getDeps } from "@/src/deps";
 import { getConnection } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
+import { OutcomesCard } from "./outcomes";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -14,9 +15,9 @@ export const dynamic = "force-dynamic";
 
 type Activity = { kind: "article" | "audit"; id: string; title: string; detail: string; status: string; at: Date };
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ error?: string; duplicate?: string; topic?: string; keyword?: string; competitors?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ error?: string; duplicate?: string; topic?: string; keyword?: string; competitors?: string; outcomes?: string; search?: string }> }) {
   const { orgId } = await requireSession();
-  const { error, duplicate, topic, keyword, competitors } = await searchParams;
+  const { error, duplicate, topic, keyword, competitors, outcomes, search } = await searchParams;
   const again = duplicate && UUID.test(duplicate) ? duplicate : null;
   const { db } = getDeps();
 
@@ -219,6 +220,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </section>
         </div>
       </div>
+      <OutcomesCard orgId={orgId} update={updateOutcomes} updated={outcomes} search={search} />
     </>
   );
 }

@@ -40,6 +40,11 @@ import { POSTERS } from "@/src/social/posters";
 import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/social/run";
 import { cancelSchedule, dropStaleSchedules, isTimeZone, getTimeZone, schedulePost, setScheduleRun, setTimeZone, zonedToInstant } from "@/src/schedule/posts";
 import { scheduledPostWorkflow } from "@/workflows/scheduled-post";
+import { getAccessToken } from "@/src/google/connection";
+import { runGaReport } from "@/src/google/analytics";
+import { queryGsc } from "@/src/google/search-console";
+import { syncOutcomes } from "@/src/outcomes/backfill";
+import { collectSearchOutcomes } from "@/src/outcomes/search";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
 import { requireAdmin, researchRedirectUri } from "@/src/research/admin";
@@ -490,6 +495,29 @@ export async function setOrgTimeZone(formData: FormData) {
   await getDeps().db.withOrg(orgId, (tx) => setTimeZone(tx, orgId, timeZone));
   revalidatePath("/", "layout");
   redirect("/calendar?done=timezone");
+}
+
+/**
+ * Outcomes: bring the record of what published things did up to date. From Markie's own tables
+ * always; from Search Console and Analytics too when Google is connected. Read-only towards
+ * Google, no model call, and safe to press again: each measurement replaces itself.
+ */
+export async function updateOutcomes() {
+  const { orgId } = await requireSession();
+  const { db } = getDeps();
+  const own = await db.withOrg(orgId, (tx) => syncOutcomes(tx, orgId));
+  let search = "none";
+  const settings = googleSettings();
+  const token = settings ? await getAccessToken(db, settings, orgId).catch(() => null) : null;
+  if (token) {
+    const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    const report = await db.withOrg(orgId, (tx) =>
+      collectSearchOutcomes(tx, orgId, { gsc: (site, query) => queryGsc(token, site, query), ga: (property, req) => runGaReport(token, property, req) }, { from: iso(30), to: iso(1) }),
+    );
+    search = report.failed.length ? "partly" : "ok";
+  }
+  revalidatePath("/analytics");
+  redirect(`/analytics?outcomes=${own.written}&search=${search}#outcomes`);
 }
 
 /** Posts: forget the connection to the network. */

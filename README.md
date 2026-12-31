@@ -529,3 +529,26 @@ for the SEO agents, the latest audit's errors and warnings, and tracked keywords
 
 Two brain rules build on positions: `striking-distance-article` (a keyword at 11 to 20 suggests an
 article) and `stale-positions`.
+
+## Outcomes
+
+`outcomes` records what each published thing did: one row is one measurement of one artifact, one metric, one day, from one source. Code is in `src/outcomes`.
+
+- **Artifacts:** `article` (a run), `ad_plan`, `linkedin_post`, `facebook_post`, `x_post`, or `unattributed`.
+- **Attribution:** a measured page address is given to an article only when exactly one published article is at that address (`attribute.ts`). No article, or more than one, is stored as `unattributed` with the reason (`no_match` or `ambiguous`, with the candidates). Nothing is guessed.
+- **Once per measurement:** a unique constraint on (org, artifact type, artifact id, metric, dimension, day, source). Writing a measurement again replaces it, so every sync can be run again. `dimension` is the keyword for a rank and empty otherwise.
+- **Metrics and units** (`metrics.ts`):
+
+| Metric | Kind | Unit |
+| --- | --- | --- |
+| `published`, `search_clicks`, `search_impressions`, `sessions`, `ad_impressions`, `ad_clicks` | additive | count |
+| `ad_spend` | additive | minor units of the row's currency (cents for USD) |
+| `rank`, `search_position` | point in time | position, 1 is the top, lower is better |
+| `conversions`, `post_impressions`, `post_engagements` | additive | count; named, nothing records them yet |
+
+- **Summaries** (`read.ts`): additive metrics get a total. Point-in-time metrics get first, latest, best and direction, and never a total or an average. Ranks are kept per keyword and money per currency. Every summary lists the ids of the rows it came from.
+- **Sources:** `syncOutcomes` fills from Markie's own tables (publications, real posts, position checks, real ad results). `collectSearchOutcomes` reads Search Console and Analytics per page per day when Google is connected. Practice posts and practice ad results are never outcomes.
+- **Read API for the brain:** `outcomesFor(tx, type, id, window)` and `outcomeSummary(tx, window)`. Both are read-only and run inside `withOrg`.
+- **Screen:** Analytics → Outcomes, with an "Update outcomes" button.
+
+Not proven: the Search Console and Analytics collector has only run against stand-in responses.

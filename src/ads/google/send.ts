@@ -1,7 +1,7 @@
 import type { Db, Tx } from "../../db/client";
 import { decrypt } from "../../google/crypto";
 import { GROUP_COLUMNS, PLAN_COLUMNS, type GroupRow, type PlanRow } from "../run";
-import { AdsRefused, type GoogleAdsApi } from "./api";
+import { AdsRefused, type GoogleAdsApi } from "../../tools/google-ads";
 import { buildOperations, type Country } from "./campaign";
 import { PRACTICE_ACCOUNT } from "./connect";
 

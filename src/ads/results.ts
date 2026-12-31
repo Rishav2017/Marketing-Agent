@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Db, Tx } from "../db/client";
-import { AdsRefused } from "./google/api";
+import { AdsRefused } from "../tools/google-ads";
 import { PLAN_COLUMNS, type PlanRow } from "./run";
 
 /** How many days of results are read, counting today. */

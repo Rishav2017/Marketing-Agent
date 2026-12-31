@@ -1,6 +1,6 @@
 import type { Db, Tx } from "../../db/client";
 import { decrypt, encrypt } from "../../google/crypto";
-import type { AdsAccount } from "./api";
+import type { AdsAccount } from "../../tools/google-ads";
 import { revoke, type GoogleAdsOAuthConfig } from "./oauth";
 
 /** The account id a practice connection carries. Never a real Google Ads id (those are digits). */

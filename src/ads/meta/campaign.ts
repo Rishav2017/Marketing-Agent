@@ -1,5 +1,5 @@
 import type { PlanRow } from "../run";
-import type { Params } from "./api";
+import type { Params } from "../../tools/meta-ads";
 import type { MetaAdRow } from "./run";
 
 /**

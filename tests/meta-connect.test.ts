@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { AdsRefused, AdsUnknown } from "@/src/ads/google/api";
-import { createMetaAdsApi, createPracticeMetaAdsApi, createStubMetaAdsApi } from "@/src/ads/meta/api";
+import { AdsRefused, AdsUnknown } from "@/src/tools/google-ads";
+import { createMetaAdsApi, createPracticeMetaAdsApi, createStubMetaAdsApi } from "@/src/tools/meta-ads";
 import { adSetParams, campaignParams, minorUnits } from "@/src/ads/meta/campaign";
 import { beginConnection, chooseAssets, getConnection, removeConnection, savePracticeConnection } from "@/src/ads/meta/connect";
 import { authUrl, META_ADS_SCOPES } from "@/src/ads/meta/oauth";

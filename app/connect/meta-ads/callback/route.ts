@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { AdsRefused, AdsUnknown } from "@/src/ads/google/api";
-import { createMetaAdsApi } from "@/src/ads/meta/api";
+import { AdsRefused, AdsUnknown } from "@/src/tools/google-ads";
+import { createMetaAdsApi } from "@/src/tools/meta-ads";
 import { beginConnection } from "@/src/ads/meta/connect";
 import { META_ADS_STATE_COOKIE, metaAdsSettings } from "@/src/ads/meta/oauth";
 import { requireSession } from "@/src/auth";

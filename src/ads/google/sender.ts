@@ -1,5 +1,5 @@
 import { getDeps } from "../../deps";
-import { createGoogleAdsApi, createPracticeGoogleAdsApi } from "./api";
+import { createGoogleAdsApi, createPracticeGoogleAdsApi } from "../../tools/google-ads";
 import { googleAdsSettings, type GoogleAdsSettings } from "./oauth";
 import type { SendCtx } from "./send";
 

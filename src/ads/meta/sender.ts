@@ -1,5 +1,5 @@
 import { getDeps } from "../../deps";
-import { createMetaAdsApi, createPracticeMetaAdsApi } from "./api";
+import { createMetaAdsApi, createPracticeMetaAdsApi } from "../../tools/meta-ads";
 import { metaAdsSettings, type MetaAdsSettings } from "./oauth";
 import type { MetaSendCtx } from "./send";
 

@@ -1,5 +1,5 @@
 import type { GroupRow, PlanRow } from "../run";
-import type { Operation } from "./api";
+import type { Operation } from "../../tools/google-ads";
 
 /** Where the ads may show. `geo` is Google's criterion id for the country. */
 export const COUNTRIES = {

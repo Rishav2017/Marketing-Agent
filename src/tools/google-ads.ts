@@ -1,4 +1,4 @@
-import { accessToken, GoogleAdsAuthError, type GoogleAdsOAuthConfig } from "./oauth";
+import { accessToken, GoogleAdsAuthError, type GoogleAdsOAuthConfig } from "../ads/google/oauth";
 
 /** Google said no. Nothing was created, so trying again later is safe. */
 export class AdsRefused extends Error {

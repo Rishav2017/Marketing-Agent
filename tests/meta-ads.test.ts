@@ -5,7 +5,7 @@ import { HEADLINE_RECOMMENDED, IMAGE, isCta, isMetaCountry, PRIMARY_RECOMMENDED 
 import { loadImage, loadMetaPlan, removeMetaAd, saveImage, saveMetaAd, setMetaReview, writeAdsStep } from "@/src/ads/meta/run";
 import { buildMetaAds, checkMetaAd } from "@/src/ads/meta/write";
 import { checkPlan } from "@/src/ads/google/send";
-import { createStubGoogleAdsApi } from "@/src/ads/google/api";
+import { createStubGoogleAdsApi } from "@/src/tools/google-ads";
 import { beginConnection } from "@/src/ads/google/connect";
 import { finishPlan, loadPlanWithGroups, plansToday, setPlanReview } from "@/src/ads/run";
 import { adsPlan } from "@/src/capabilities/ads-plan";

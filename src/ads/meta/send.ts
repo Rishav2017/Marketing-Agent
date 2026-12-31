@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../../db/client";
 import { decrypt } from "../../google/crypto";
-import { AdsRefused } from "../google/api";
+import { AdsRefused } from "../../tools/google-ads";
 import { PLAN_COLUMNS, type PlanRow } from "../run";
-import type { CreateKind, MetaAdsApi, Params } from "./api";
+import type { CreateKind, MetaAdsApi, Params } from "../../tools/meta-ads";
 import { adParams, adSetParams, campaignParams, creativeParams } from "./campaign";
 import { PRACTICE_ACCOUNT } from "./connect";
 import { loadImage, type MetaAdRow } from "./run";

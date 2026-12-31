@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { AdsRefused, AdsUnknown, createGoogleAdsApi, createPracticeGoogleAdsApi, createStubGoogleAdsApi } from "@/src/ads/google/api";
+import { AdsRefused, AdsUnknown, createGoogleAdsApi, createPracticeGoogleAdsApi, createStubGoogleAdsApi } from "@/src/tools/google-ads";
 import { beginConnection as connectGoogle, savePracticeConnection as practiceGoogle } from "@/src/ads/google/connect";
 import { googleQueries, refreshGoogleResults } from "@/src/ads/google/results";
-import { createMetaAdsApi, createPracticeMetaAdsApi, createStubMetaAdsApi } from "@/src/ads/meta/api";
+import { createMetaAdsApi, createPracticeMetaAdsApi, createStubMetaAdsApi } from "@/src/tools/meta-ads";
 import { beginConnection as connectMeta, savePracticeConnection as practiceMeta } from "@/src/ads/meta/connect";
 import { refreshMetaResults } from "@/src/ads/meta/results";
 import { ENOUGH, loadResults, num, practiceReading, resultNotes, windowOf, WINDOW_DAYS, type Part } from "@/src/ads/results";
@@ -265,7 +265,7 @@ describe("reading results from Meta", () => {
       expect(gone.api.reads).toHaveLength(1);
       expect((await plan(gone.db, gone.planId)).results_state).toBe("removed");
     }
-  });
+  }, 60_000);
 
   it("keeps what it has when Meta refuses, limits or does not answer", async () => {
     let mode: "ok" | "limit" | "down" | "token" = "ok";

@@ -1,6 +1,6 @@
-import { AdsRefused } from "../google/api";
+import { AdsRefused } from "../../tools/google-ads";
 import { num, practiceReading, refreshResults, type Part, type Reading, type RefreshOutcome, type State } from "../results";
-import type { MetaAdsApi } from "./api";
+import type { MetaAdsApi } from "../../tools/meta-ads";
 import { findAccount, tokenOf, type MetaSendCtx, type Progress } from "./send";
 
 /** Meta's campaign statuses (Campaign reference, `effective_status`), as Markie reads them. */

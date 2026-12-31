@@ -18,7 +18,7 @@ import {
   saveEdit,
   setPostStatus,
 } from "@/src/linkedin/run";
-import { createLinkedInApi, createPracticeLinkedInApi, createStubLinkedInApi, isSimulation, LinkedInRejected, LinkedInUnknown } from "@/src/linkedin/api";
+import { createLinkedInApi, createPracticeLinkedInApi, createStubLinkedInApi, isSimulation, LinkedInRejected, LinkedInUnknown } from "@/src/tools/linkedin";
 import { authUrl, exchangeCode, LinkedInAuthError, PRACTICE_MEMBER, PRACTICE_NAME, practiceAllowed } from "@/src/linkedin/oauth";
 import { getConnection, publishPost, removeConnection, saveConnection } from "@/src/linkedin/publish";
 import { saveProfile } from "@/src/reddit/profile";

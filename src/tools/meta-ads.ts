@@ -1,4 +1,4 @@
-import { AdsRefused, AdsUnknown } from "../google/api";
+import { AdsRefused, AdsUnknown } from "./google-ads";
 
 export type MetaAdAccount = { id: string; name: string; currency: string };
 export type MetaPage = { id: string; name: string };

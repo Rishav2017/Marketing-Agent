@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AdsRefused, AdsUnknown, createGoogleAdsApi, createPracticeGoogleAdsApi, createStubGoogleAdsApi, type AdsAccount } from "@/src/ads/google/api";
+import { AdsRefused, AdsUnknown, createGoogleAdsApi, createPracticeGoogleAdsApi, createStubGoogleAdsApi, type AdsAccount } from "@/src/tools/google-ads";
 import { buildOperations, isCountry, micros } from "@/src/ads/google/campaign";
 import { beginConnection, chooseAccount, getConnection, removeConnection, savePracticeConnection, showAccountId } from "@/src/ads/google/connect";
 import { authUrl, exchangeCode, GOOGLE_ADS_SCOPE, GoogleAdsAuthError } from "@/src/ads/google/oauth";

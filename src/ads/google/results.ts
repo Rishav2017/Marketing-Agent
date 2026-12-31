@@ -1,6 +1,6 @@
 import { decrypt } from "../../google/crypto";
 import { label, num, practiceReading, refreshResults, type Part, type Reading, type RefreshOutcome, type State } from "../results";
-import type { GoogleAdsApi } from "./api";
+import type { GoogleAdsApi } from "../../tools/google-ads";
 import { findAccount, type SendCtx } from "./send";
 
 type Auth = { refreshToken: string; customerId: string; loginId: string | null };

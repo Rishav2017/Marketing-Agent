@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { AdsRefused, AdsUnknown, createGoogleAdsApi } from "@/src/ads/google/api";
+import { AdsRefused, AdsUnknown, createGoogleAdsApi } from "@/src/tools/google-ads";
 import { beginConnection } from "@/src/ads/google/connect";
 import { exchangeCode, GOOGLE_ADS_STATE_COOKIE, GoogleAdsAuthError, googleAdsSettings } from "@/src/ads/google/oauth";
 import { requireSession } from "@/src/auth";

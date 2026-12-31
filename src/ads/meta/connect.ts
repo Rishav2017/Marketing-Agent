@@ -1,6 +1,6 @@
 import type { Db, Tx } from "../../db/client";
 import { encrypt } from "../../google/crypto";
-import type { MetaAdAccount, MetaPage } from "./api";
+import type { MetaAdAccount, MetaPage } from "../../tools/meta-ads";
 
 /** The account id a practice connection carries. Never a real Meta id (those are digits). */
 export const PRACTICE_ACCOUNT = "practice";

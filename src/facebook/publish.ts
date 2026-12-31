@@ -1,7 +1,7 @@
 import type { Db, Tx } from "../db/client";
 import { decrypt, encrypt } from "../google/crypto";
 import { publishPost as publish, type PublishOutcome } from "../social/publish";
-import { postUrl, type FacebookApi } from "./api";
+import { postUrl, type FacebookApi } from "../tools/facebook";
 import { FACEBOOK } from "./channel";
 import { listPages, PRACTICE_PAGE, PRACTICE_PAGE_NAME, type FacebookOAuthConfig, type FacebookPage } from "./oauth";
 

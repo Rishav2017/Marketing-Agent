@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FacebookInput, facebookPosts } from "@/src/capabilities/facebook-posts";
 import { validateCapability } from "@/src/capability";
 import type { Db } from "@/src/db/client";
-import { createFacebookApi, createPracticeFacebookApi, createStubFacebookApi } from "@/src/facebook/api";
+import { createFacebookApi, createPracticeFacebookApi, createStubFacebookApi } from "@/src/tools/facebook";
 import { FACEBOOK } from "@/src/facebook/channel";
 import { authUrl, exchangeCode, FacebookAuthError, listPages, PRACTICE_PAGE_NAME } from "@/src/facebook/oauth";
 import { beginConnection, choosePage, getConnection, publishPost, removeConnection, savePracticeConnection } from "@/src/facebook/publish";

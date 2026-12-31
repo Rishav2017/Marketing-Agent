@@ -1,7 +1,7 @@
 import type { Db, Tx } from "../db/client";
 import { decrypt, encrypt } from "../google/crypto";
 import { publishPost as publish, type PublishOutcome } from "../social/publish";
-import { postUrl, type LinkedInApi } from "./api";
+import { postUrl, type LinkedInApi } from "../tools/linkedin";
 import { LINKEDIN } from "./channel";
 import { PRACTICE_MEMBER, type LinkedInGrant } from "./oauth";
 

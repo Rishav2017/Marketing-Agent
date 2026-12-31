@@ -1,8 +1,8 @@
 import { getDeps } from "../deps";
-import { createFacebookApi, createPracticeFacebookApi } from "../facebook/api";
+import { createFacebookApi, createPracticeFacebookApi } from "../tools/facebook";
 import { facebookSettings } from "../facebook/oauth";
 import * as facebook from "../facebook/publish";
-import { createLinkedInApi, createPracticeLinkedInApi } from "../linkedin/api";
+import { createLinkedInApi, createPracticeLinkedInApi } from "../tools/linkedin";
 import { linkedinSettings } from "../linkedin/oauth";
 import * as linkedin from "../linkedin/publish";
 import type { Channel, ChannelId } from "./channel";

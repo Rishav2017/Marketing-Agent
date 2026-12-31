@@ -320,6 +320,29 @@ Not built: scheduling, images and video, reactions and comments, and learning fr
 and a real post have not been run yet; they need a Facebook app.
 
 
+## X (Twitter) posts
+
+A third network on the shared posts core (`src/social`): drafting, checks, review, rewrite, once-only
+posting, practice mode and scheduling all come from there. What is X's own:
+
+- **Channel** (`src/x/channel.ts`): tones punchy / insightful / casual; one post, no thread; no links,
+  no mentions. Two extra checks flag a link (X charges more for a post with one) and an @mention.
+- **Counting** (`src/x/count.ts`): the 280 limit uses X's count (a link is 23, an emoji 2, CJK 2),
+  on the server and in the editor. The weight-1 ranges are from memory of X's twitter-text config.
+- **Sign-in** (`src/x/oauth.ts`, `/connect/x`): OAuth 2.0 authorization code with PKCE (S256) as a
+  confidential client; scopes `tweet.read tweet.write users.read offline.access`.
+- **Tokens** (`x_connections`): the access token lasts two hours and is renewed from the refresh token
+  just before posting. Both are stored encrypted. If renewal fails nothing was sent: the post stays
+  approved, and the connection is marked for reconnecting only when X refuses the refresh token.
+- **Client** (`src/tools/x.ts`): `POST https://api.x.com/2/tweets` with `{ text }`, plus an
+  `Idempotency-Key` per press (best-effort on X's side; the claim in `src/social/publish.ts` is the guard).
+- **Env**: `X_CLIENT_ID`, `X_CLIENT_SECRET`, `MARKIE_X_PRACTICE`, `MARKIE_X_DAILY_POSTS` (5),
+  `MARKIE_X_DAILY_DRAFTS` (15). X bills per post (pay-per-usage; more for a post with a link).
+
+Not built: threads, images, post performance, daily automatic drafts. Not yet tried against the
+real X API: every request; whether X accepts a `localhost` callback; the Basic-auth form of the token
+request; and the post address shape (`x.com/<user>/status/<id>`), which the API docs do not spell out.
+
 ## Search ads plans
 
 The ads agent plans one Google Search campaign for one page. Stage 1 connects to no ad account: the result

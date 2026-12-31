@@ -177,7 +177,7 @@ export function createFakeModel(opts: FakeModelOptions = {}) {
         } else {
           content = text({ intent_type: "asking_for_recommendations", buyer_intent: 80, product_relevance: 70, problem_alignment: 60, audience_fit: 50, reason: "The writer asks which tool to use for a need the product covers." });
         }
-      } else if (node === "linkedin" || node === "facebook") {
+      } else if (node === "linkedin" || node === "facebook" || node === "x") {
         // The prompt is JSON. The post is built from the task, tone and topic alone, so text in
         // the product or article fields cannot change what comes back here.
         const sent = JSON.parse(userText) as { task: string; tone: string; topic?: string | null; avoid?: string[]; current?: string; product: { name: string } };

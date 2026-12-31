@@ -1,5 +1,5 @@
 import type { Db, Tx } from "../db/client";
-import type { Channel } from "./channel";
+import { rawCap, type Channel } from "./channel";
 
 /** The network said no. Nothing was posted, so trying again later is safe. */
 export class PostRejected extends Error {
@@ -75,7 +75,7 @@ export async function publishPost(
         where id = $1 and status = 'approved' and char_length(body) between 1 and $4
         returning body`,
       // Marked as practice from the claim on, so however it ends it is never taken for a real post.
-      [postId, who.userId, now, channel.maxChars, ctx.practice ? "practice" : null],
+      [postId, who.userId, now, rawCap(channel), ctx.practice ? "practice" : null],
     );
     return post ? { body: post.body, account } : ("not-found" as const);
   });

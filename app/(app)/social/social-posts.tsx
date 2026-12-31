@@ -296,7 +296,7 @@ export async function SocialPosts(props: {
 
                 {editable ? (
                   // Keyed by its text, so a rewrite or a saved edit starts it afresh.
-                  <PostEditor key={p.body} body={p.body} max={channel.maxChars} save={saveSocialPost.bind(null, channel.id, p.id, back)} />
+                  <PostEditor key={p.body} body={p.body} max={channel.maxChars} counting={channel.id === "x" ? "x" : undefined} save={saveSocialPost.bind(null, channel.id, p.id, back)} />
                 ) : (
                   <p className="post-body">{p.body}</p>
                 )}

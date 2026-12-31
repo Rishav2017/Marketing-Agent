@@ -33,6 +33,7 @@ export type Deps = {
   adsDailyPlans: number;
   /** The same for Facebook drafts. */
   facebookDailyDrafts: number;
+  xDailyDrafts: number;
   /** Most research searches one organisation may run in 24 hours: the source's account is shared. */
   researchDailySearches: number;
   /** The brain's cap on model cost per organisation per 7 days, across all agents. */
@@ -90,6 +91,7 @@ export function getDeps(): Deps {
       seoMaxKeywords: e.MARKIE_SEO_MAX_KEYWORDS,
       linkedinDailyDrafts: e.MARKIE_LINKEDIN_DAILY_DRAFTS,
       facebookDailyDrafts: e.MARKIE_FACEBOOK_DAILY_DRAFTS,
+      xDailyDrafts: e.MARKIE_X_DAILY_DRAFTS,
       adsDailyPlans: e.MARKIE_ADS_DAILY_PLANS,
       cms: createStubCms(e.MARKIE_STUB_CMS_DIR),
       limits: {

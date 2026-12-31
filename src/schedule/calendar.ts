@@ -27,6 +27,7 @@ export const KIND_LABELS: Record<CalendarKind, string> = {
 const NETWORKS = [
   { id: "linkedin", name: "LinkedIn", posts: "linkedin_posts", path: "/linkedin" },
   { id: "facebook", name: "Facebook", posts: "facebook_posts", path: "/facebook" },
+  { id: "x", name: "X", posts: "x_posts", path: "/x" },
 ] as const;
 
 const short = (text: string, n = 60) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text);

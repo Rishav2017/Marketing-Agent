@@ -5,6 +5,9 @@ import * as facebook from "../facebook/publish";
 import { createLinkedInApi, createPracticeLinkedInApi } from "../tools/linkedin";
 import { linkedinSettings } from "../linkedin/oauth";
 import * as linkedin from "../linkedin/publish";
+import { createPracticeXApi, createXApi } from "../tools/x";
+import { refreshTokens, xSettings } from "../x/oauth";
+import * as x from "../x/publish";
 import type { Channel, ChannelId } from "./channel";
 import { CHANNELS } from "./channels";
 import { isSimulation, type PublishOutcome } from "./publish";
@@ -48,6 +51,24 @@ export const POSTERS: Record<ChannelId, Poster> = {
     },
     async disconnect(who) {
       await getDeps().db.withOrg(who.orgId, (tx) => facebook.removeConnection(tx));
+    },
+  },
+  x: {
+    channel: CHANNELS.x,
+    capabilityId: "x-posts",
+    path: "/x",
+    async publish(who, postId, simulate) {
+      const settings = xSettings();
+      if (!settings) return "not-configured";
+      const api = settings.practice ? createPracticeXApi(isSimulation(simulate) ? simulate : "success") : createXApi();
+      return x.publishPost(
+        { db: getDeps().db, api, encryptionKey: settings.encryptionKey, dailyPosts: settings.dailyPosts, practice: settings.practice, refresh: (token, now) => refreshTokens(settings.oauth, token, now) },
+        who,
+        postId,
+      );
+    },
+    async disconnect(who) {
+      await getDeps().db.withOrg(who.orgId, (tx) => x.removeConnection(tx, who.userId));
     },
   },
 };

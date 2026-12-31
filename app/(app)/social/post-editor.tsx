@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { xLength } from "@/src/x/count";
 
 /** A post longer than this is shown folded, as the networks do. */
 const FOLD_AT = 420;
@@ -9,7 +10,8 @@ const FOLD_AT = 420;
  * A post as it will read, with an Edit button that turns it into a text box.
  * The box grows with its text, so nothing is cut off.
  */
-export function PostEditor({ body, max, save }: { body: string; max: number; save: (formData: FormData) => void | Promise<void> }) {
+export function PostEditor({ body, max, save, counting }: { body: string; max: number; save: (formData: FormData) => void | Promise<void>; /** "x": count the way X does (a link is 23, an emoji 2). */ counting?: "x" }) {
+  const size = (t: string) => (counting === "x" ? xLength(t) : t.length);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(body);
@@ -21,7 +23,7 @@ export function PostEditor({ body, max, save }: { body: string; max: number; sav
       <div className="post-view">
         <p className={`post-body${long && !open ? " folded" : ""}`}>{body}</p>
         <div className="post-foot">
-          <span className="muted small">{count(body.length)}</span>
+          <span className="muted small">{count(size(body))}</span>
           <span className="post-foot-actions">
             {long && (
               <button type="button" className="linkish" onClick={() => setOpen(!open)}>
@@ -40,7 +42,7 @@ export function PostEditor({ body, max, save }: { body: string; max: number; sav
     <form action={save} className="post-view">
       <textarea name="body" value={text} onChange={(e) => setText(e.target.value)} aria-label="Post text" autoFocus />
       <div className="post-foot">
-        <span className={`small ${text.length > max ? "error" : "muted"}`}>{count(text.length)}</span>
+        <span className={`small ${size(text) > max ? "error" : "muted"}`}>{count(size(text))}</span>
         <span className="post-foot-actions">
           <button
             type="button"
@@ -52,7 +54,7 @@ export function PostEditor({ body, max, save }: { body: string; max: number; sav
           >
             Cancel
           </button>
-          <button className="mini" disabled={text === body || text.trim().length === 0 || text.length > max}>
+          <button className="mini" disabled={text === body || text.trim().length === 0 || size(text) > max}>
             Save edits
           </button>
         </span>

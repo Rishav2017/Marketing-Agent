@@ -2,12 +2,16 @@ import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import { usageOfCall } from "../nodes/usage";
 import type { NodeUsage } from "../schemas";
-import type { Channel } from "./channel";
+import { postLength, type Channel } from "./channel";
 
 export const draftSchema = (channel: Channel) =>
   z.object({
     angle: z.string().trim().min(3).max(140),
-    body: z.string().trim().min(50).max(channel.maxChars),
+    body: z
+      .string()
+      .trim()
+      .min(channel.minDraftChars ?? 50)
+      .refine((text) => postLength(channel, text) <= channel.maxChars, `longer than ${channel.name} allows`),
   });
 export type Draft = { angle: string; body: string };
 

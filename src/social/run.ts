@@ -4,7 +4,7 @@ import type { Limits, Prices } from "../budget";
 import type { Db, Tx } from "../db/client";
 import { loadProfile } from "../reddit/profile";
 import { runNode } from "../run-node";
-import { isToneOf, type Channel } from "./channel";
+import { isToneOf, postLength, type Channel } from "./channel";
 import { checkPost } from "./checks";
 import { writePost, type PostSource } from "./draft";
 
@@ -169,7 +169,7 @@ export async function rewritePost(ctx: Omit<Ctx, "batchId">, postId: string, ton
 /** A person's own wording replaces the draft's. Checked again, because an edit can add a figure. */
 export async function saveEdit(tx: Tx, channel: Channel, postId: string, body: string): Promise<"ok" | "not-found" | "invalid"> {
   const text = body.replace(/\r\n/g, "\n").trim();
-  if (text.length < 1 || text.length > channel.maxChars) return "invalid";
+  if (text.length < 1 || postLength(channel, text) > channel.maxChars) return "invalid";
   const source = await loadSource(tx);
   // Changing an approved post takes the approval back: what is posted is what was approved.
   const rows = await tx.query<{ id: string }>(

@@ -51,6 +51,15 @@ const Env = z.object({
   MARKIE_FACEBOOK_PRACTICE: z.enum(["true", "false"]).default("false"),
   // Most posts one organisation may send to its Facebook Page through Markie in 24 hours.
   MARKIE_FACEBOOK_DAILY_POSTS: z.coerce.number().int().min(1).max(20).default(5),
+  // X (Twitter) direct posting. Both are needed, with MARKIE_ENCRYPTION_KEY, to offer "Connect X".
+  // From an X developer app with OAuth 2.0 turned on (a confidential client).
+  X_CLIENT_ID: z.string().optional(),
+  X_CLIENT_SECRET: z.string().optional(),
+  // Practice mode for trying direct posting without an X app: connecting and posting are
+  // simulated and nothing is sent to X. Ignored in production. Needs MARKIE_ENCRYPTION_KEY.
+  MARKIE_X_PRACTICE: z.enum(["true", "false"]).default("false"),
+  // Most posts one person may send to X through Markie in 24 hours. X charges for each one.
+  MARKIE_X_DAILY_POSTS: z.coerce.number().int().min(1).max(20).default(5),
   // Sending an approved ads plan to Google Ads as a paused campaign. Uses GOOGLE_CLIENT_ID and
   // GOOGLE_CLIENT_SECRET, with MARKIE_ENCRYPTION_KEY. The Google Ads API version requests go to:
   GOOGLE_ADS_API_VERSION: z.string().regex(/^v\d{1,3}$/).default("v26"),
@@ -86,6 +95,8 @@ const Env = z.object({
   MARKIE_ADS_DAILY_PLANS: z.coerce.number().int().min(1).default(5),
   // The same for Facebook drafts.
   MARKIE_FACEBOOK_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
+  // The same for X drafts.
+  MARKIE_X_DAILY_DRAFTS: z.coerce.number().int().min(1).default(15),
 
   // Most pages one site audit may crawl.
   MARKIE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).max(5000).default(100),

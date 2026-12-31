@@ -1,11 +1,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { crossPostSocial, publishSocialPost, rewriteSocialPost, saveSocialPost, setSocialPostStatus, startSocialBatch } from "@/app/actions";
+import { cancelScheduledPost, crossPostSocial, publishSocialPost, rewriteSocialPost, saveSocialPost, scheduleSocialPost, setSocialPostStatus, startSocialBatch } from "@/app/actions";
 import { AutoRefresh } from "@/app/auto-refresh";
 import { ago, PageHeader } from "@/app/ui";
 import { getDeps } from "@/src/deps";
 import type { Channel, ChannelId } from "@/src/social/channel";
 import { draftsToday, isPostStatus, loadSource, MAX_REWRITES, POST_COLUMNS, STALE_POSTING_MINUTES, type PostRow, type PostStatus } from "@/src/social/run";
+import { formatWhen, getTimeZone, instantToZoned, loadSchedules, MAX_AHEAD_DAYS } from "@/src/schedule/posts";
 import { CopyAndOpen, PostEditor } from "./post-editor";
 
 const TABS: { status: PostStatus; label: string; empty: string }[] = [
@@ -39,6 +40,9 @@ const errors = (channel: Channel): Record<string, string> => {
     "post-rejected": `${N} refused the post, so nothing was posted. The reason is shown on the post.`,
     "post-unconfirmed": `${N} did not answer, so Markie cannot tell whether the post went out. Check ${N}, then say which it was on the post below. It will not be sent again.`,
     "cross-busy": "Drafts are being written there right now. Try again in a moment.",
+    "schedule-time": "Pick a date and a time.",
+    "schedule-past": "That time has already passed. Pick a later one.",
+    "schedule-far": `A post can be scheduled up to ${MAX_AHEAD_DAYS} days ahead.`,
   };
 };
 const dones = (channel: Channel): Record<string, string> => ({
@@ -51,6 +55,8 @@ const dones = (channel: Channel): Record<string, string> => ({
   connected: `${channel.name} is connected. Approved posts now have a “Post to ${channel.name}” button.`,
   disconnected: `${channel.name} is disconnected.`,
   published: "Posted.",
+  scheduled: "Scheduled. It goes out at that time unless you change or cancel it. It is on the Calendar too.",
+  unscheduled: "Taken off the schedule. The post is still approved.",
 });
 
 type Batch = { id: string; status: string; wanted: number; written: number; topic: string | null; adapt_from: string | null; stopped_early: string | null; error: string | null; created_at: Date };
@@ -108,6 +114,19 @@ export async function SocialPosts(props: {
       [show === "approved" ? ["approved", "posting", "unconfirmed"] : [show], STALE_POSTING_MINUTES],
     ),
   }));
+
+  const { schedules, timeZone, span } = await getDeps().db.withOrg(orgId, async (tx) => ({
+    schedules: await loadSchedules(
+      tx,
+      channel.id,
+      d.posts.map((p) => p.id),
+    ),
+    timeZone: await getTimeZone(tx),
+    // The soonest and latest times the date-time field offers.
+    span: (await tx.query<{ soon: Date; far: Date }>(`select now() + interval '2 minutes' as soon, now() + make_interval(days => $1::int) as far`, [MAX_AHEAD_DAYS]))[0],
+  }));
+  const soon = instantToZoned(span.soon, timeZone);
+  const far = instantToZoned(span.far, timeZone);
 
   const working = d.latest?.status === "queued" || d.latest?.status === "drafting";
   const left = Math.max(0, dailyDrafts - d.used);
@@ -223,6 +242,8 @@ export async function SocialPosts(props: {
           {d.posts.map((p) => {
             const set = (status: PostStatus) => setSocialPostStatus.bind(null, channel.id, p.id, status, back);
             const editable = p.status === "draft" || p.status === "approved";
+            const plan = schedules.get(p.id);
+            const waiting = p.status === "approved" && plan?.status === "scheduled" ? plan : null;
             // Another network's agent writes its own version of this post, as a draft there.
             const cross = crossPost && (
               <form action={crossPostSocial.bind(null, channel.id, crossPost.to, p.id, back)}>
@@ -250,6 +271,16 @@ export async function SocialPosts(props: {
                       {activity.label}
                     </a>
                     , then say which it was.
+                  </p>
+                )}
+                {waiting && (
+                  <p className="post-scheduled">
+                    <strong>Scheduled for {formatWhen(waiting.run_at, timeZone)}</strong> ({timeZone}), by {waiting.by_email}. Editing the post takes it off the schedule.
+                  </p>
+                )}
+                {p.status === "approved" && plan && (plan.status === "missed" || plan.status === "unclear") && (
+                  <p className="post-alert">
+                    Scheduled for {formatWhen(plan.run_at, timeZone)}, {plan.status === "missed" ? "but not posted" : "outcome not known"}: {plan.reason ?? "no reason was recorded."}
                   </p>
                 )}
                 {p.status === "approved" && p.publish_error && <p className="post-alert">
@@ -319,6 +350,26 @@ export async function SocialPosts(props: {
                             <button>{practice ? "Post (practice)" : "Post now"}</button>
                           </form>
                         </details>
+                      )}
+                      {postingAs && (
+                        <details className="replied">
+                          <summary className="mini">{waiting ? "Change time" : "Schedule"}</summary>
+                          <form action={scheduleSocialPost.bind(null, channel.id, p.id, back)} className="replied-form">
+                            <label>
+                              When ({timeZone})
+                              <input type="datetime-local" name="when" required min={soon} max={far} defaultValue={waiting ? instantToZoned(waiting.run_at, timeZone) : undefined} />
+                            </label>
+                            <span className="small">
+                              {practice ? "Practice: nothing is sent to " + N + " at that time either." : <>At that time Markie posts the text above publicly on {N} as <strong>{postingAs}</strong>.</>}
+                            </span>
+                            <button className="mini">{waiting ? "Save time" : "Schedule post"}</button>
+                          </form>
+                        </details>
+                      )}
+                      {waiting && (
+                        <form action={cancelScheduledPost.bind(null, channel.id, p.id, back)}>
+                          <button className="mini quiet">Cancel schedule</button>
+                        </form>
                       )}
                       <CopyAndOpen body={p.body} name={N} url={composerUrl} quiet={postingAs !== null} />
                       <details className="replied">

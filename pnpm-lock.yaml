@@ -23,6 +23,18 @@ importers:
       '@opentelemetry/sdk-trace-node':
         specifier: ^2.12.0
         version: 2.12.0(@opentelemetry/api@1.10.0)
+      '@preact/signals':
+        specifier: ^2.12.0
+        version: 2.12.0(preact@10.29.8)
+      '@schedule-x/calendar':
+        specifier: 4.9.2
+        version: 4.9.2(@preact/signals@2.12.0(preact@10.29.8))(preact@10.29.8)(temporal-polyfill@0.3.2)
+      '@schedule-x/react':
+        specifier: 4.1.0
+        version: 4.1.0(@schedule-x/calendar@4.9.2(@preact/signals@2.12.0(preact@10.29.8))(preact@10.29.8)(temporal-polyfill@0.3.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@schedule-x/theme-default':
+        specifier: ^4.9.2
+        version: 4.9.2
       '@supabase/ssr':
         specifier: ^0.12.7
         version: 0.12.7(@supabase/supabase-js@2.121.0(@opentelemetry/api@1.10.0))
@@ -44,6 +56,9 @@ importers:
       postgres:
         specifier: ^4.4.0
         version: 4.4.0
+      preact:
+        specifier: ^10.29.8
+        version: 10.29.8
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -53,6 +68,9 @@ importers:
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.3.4)(react@19.3.1)
+      temporal-polyfill:
+        specifier: 0.3.2
+        version: 0.3.2
       workflow:
         specifier: ^5.13.2
         version: 5.13.2(@opentelemetry/api@1.10.0)(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/helpers@0.5.24)(next@16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)(ws@8.23.4)
@@ -946,6 +964,14 @@ packages:
   '@oxc-project/types@0.164.0':
     resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
 
+  '@preact/signals-core@1.15.0':
+    resolution: {integrity: sha512-iYhZ8rLdxFjzrBhQol4fKeSgYUJzjVEqeYeIJdT6EbcFSOpbMtA6org/SdJ2mBxVqvRJVdRD67SH+kKGpNTlMg==}
+
+  '@preact/signals@2.12.0':
+    resolution: {integrity: sha512-7WhK67IFwHdzpKZftNpzRZWMXq27+sJoP7MtlepdZAMB6UW2U2hQc7mJ5RbtbJem5zzd5EM4+MA/S7Nmu8iQig==}
+    peerDependencies:
+      preact: '>= 10.25.0 || >=11.0.0-0'
+
   '@rolldown/binding-android-arm-eabi@1.6.0':
     resolution: {integrity: sha512-YMjMgmqf/nk+tzo2uKPmggduG4Ep9PU55Q9neFpo1b22ptLEl0+Ojww4pPh9uFaI7En7ylfX/RUh9WU6RBGq6w==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -1052,6 +1078,23 @@ packages:
 
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
+
+  '@schedule-x/calendar@4.9.2':
+    resolution: {integrity: sha512-PLWU6D24s4XGCbdbyu9zSyk4FkoBrEwD4el4x2MM2/Rld4ctW5CEGbJM0L+pX8pDNmuhwRUFVEUQl0IJU8n77A==}
+    peerDependencies:
+      '@preact/signals': ^2.0.2
+      preact: ^10.19.2
+      temporal-polyfill: 0.3.2
+
+  '@schedule-x/react@4.1.0':
+    resolution: {integrity: sha512-l2hn1kdTModk4Lbt+nEr/VAcuNMA+w+hAAtgz8VLOj5UeieM7PWoK+cDapzPHCjUKisCSPd8QZfAX966Ma82kQ==}
+    peerDependencies:
+      '@schedule-x/calendar': ^3.1.0 || ^4.0.0
+      react: ^16.7.0 || ^17 || ^18 || ^19
+      react-dom: ^16.7.0 || ^17 || ^18 || ^19
+
+  '@schedule-x/theme-default@4.9.2':
+    resolution: {integrity: sha512-upBgC+46I+kYoCgvENMfS7nV7XXdMpd7h5BuJ3l8jc3ycNQnCZBOlCUEAZEw6csQaxOUDSl2FmT9B2DeiIQk2A==}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -3090,6 +3133,14 @@ packages:
     resolution: {integrity: sha512-OR7jbRWqjJO0XIKDPkNF7la2bG0ANYGYsrdOsU/CuaPmU+ACp8KsUrlrRlXA6BghcImnLswCI3NZABcdguKs6w==}
     engines: {node: '>=18'}
 
+  preact@10.29.8:
+    resolution: {integrity: sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==}
+    peerDependencies:
+      preact-render-to-string: '>=5'
+    peerDependenciesMeta:
+      preact-render-to-string:
+        optional: true
+
   prelude-ls@1.2.1:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
@@ -3357,6 +3408,12 @@ packages:
   tapable@2.3.6:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
+
+  temporal-polyfill@0.3.2:
+    resolution: {integrity: sha512-TzHthD/heRK947GNiSu3Y5gSPpeUDH34+LESnfsq8bqpFhsB79HFBX8+Z834IVX68P3EUyRPZK5bL/1fh437Eg==}
+
+  temporal-spec@0.3.1:
+    resolution: {integrity: sha512-B4TUhezh9knfSIMwt7RVggApDRJZo73uZdj8AacL2mZ8RP5KtLianh2MXxL06GN9ESYiIsiuoLQhgVfwe55Yhw==}
 
   terminal-link@5.0.0:
     resolution: {integrity: sha512-qFAy10MTMwjzjU8U16YS4YoZD+NQLHzLssFMNqgravjbvIPNiqkGFR4yjhJfmY9R5OFU7+yHxc6y+uGHkKwLRA==}
@@ -4386,6 +4443,13 @@ snapshots:
 
   '@oxc-project/types@0.164.0': {}
 
+  '@preact/signals-core@1.15.0': {}
+
+  '@preact/signals@2.12.0(preact@10.29.8)':
+    dependencies:
+      '@preact/signals-core': 1.15.0
+      preact: 10.29.8
+
   '@rolldown/binding-android-arm-eabi@1.6.0':
     optional: true
 
@@ -4439,6 +4503,20 @@ snapshots:
   '@rolldown/pluginutils@1.1.2': {}
 
   '@rtsao/scc@1.1.0': {}
+
+  '@schedule-x/calendar@4.9.2(@preact/signals@2.12.0(preact@10.29.8))(preact@10.29.8)(temporal-polyfill@0.3.2)':
+    dependencies:
+      '@preact/signals': 2.12.0(preact@10.29.8)
+      preact: 10.29.8
+      temporal-polyfill: 0.3.2
+
+  '@schedule-x/react@4.1.0(@schedule-x/calendar@4.9.2(@preact/signals@2.12.0(preact@10.29.8))(preact@10.29.8)(temporal-polyfill@0.3.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@schedule-x/calendar': 4.9.2(@preact/signals@2.12.0(preact@10.29.8))(preact@10.29.8)(temporal-polyfill@0.3.2)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+
+  '@schedule-x/theme-default@4.9.2': {}
 
   '@standard-schema/spec@1.1.0': {}
 
@@ -6881,6 +6959,8 @@ snapshots:
 
   postgres@4.4.0: {}
 
+  preact@10.29.8: {}
+
   prelude-ls@1.2.1: {}
 
   prop-types@15.8.1:
@@ -7252,6 +7332,12 @@ snapshots:
   supports-preserve-symlinks-flag@1.0.0: {}
 
   tapable@2.3.6: {}
+
+  temporal-polyfill@0.3.2:
+    dependencies:
+      temporal-spec: 0.3.1
+
+  temporal-spec@0.3.1: {}
 
   terminal-link@5.0.0:
     dependencies:

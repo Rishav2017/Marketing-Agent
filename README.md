@@ -457,6 +457,32 @@ names (its field reference page is gone), and what each returns for a deleted ca
 Not built: conversions (needs tracking on the customer's site), a daily schedule, suggestions from
 the brain, and any change to a live campaign.
 
+## Scheduled posts and the calendar
+
+An approved LinkedIn or Facebook post can be given a time (“Schedule” on the post). At that time
+Markie posts exactly the approved text through the same once-only publish as “Post now”.
+
+- **How it waits.** `workflows/scheduled-post.ts` sleeps until the time with the workflow library’s
+  durable `sleep(Date)` (survives restarts, uses nothing while waiting), then runs one step.
+- **The row decides.** `scheduled_posts` is the truth. The step posts only if it can claim its row
+  (`scheduled` → `running`) at that moment, so a cancelled or replaced time does nothing, and a
+  time fires once. Cancelling the sleeping workflow run is only tidying up.
+- **Only approved posts.** Scheduling approves nothing. A post that stops being approved (edited,
+  moved back to drafts, dismissed, posted by hand) is taken off the schedule.
+- **No silent retries.** If it cannot post (not connected, sign-in run out, refused, daily limit) the
+  row is `missed` with the reason; with no clear answer it is `unclear` and a person settles it on the
+  post. More than 6 hours late (Markie was not running) counts as missed.
+- **Limits.** Up to 30 days ahead. The post goes out as the person who scheduled it. A practice
+  connection stays practice.
+- **Time zone.** One per organisation (`org_settings.timezone`, UTC until picked on the Calendar page).
+- **Calendar.** `/calendar` shows scheduled and missed posts, posts that went out, articles, ad plans,
+  Reddit scans and site audits by day (`src/schedule/calendar.ts`, read-only). The grid is the
+  Schedule-X package (MIT); entries open the page they belong to.
+
+Not built yet: recurring automations (the “Automations” entry), scheduling anything other than posts.
+A waiting workflow stays on the code version that started it (workflow docs, “Versioning”); check how
+that behaves on the production host before allowing longer waits.
+
 ## SEO sections
 
 The sidebar's SEO group holds Growth Actions, Site Performance (Site Audit, Position Tracking),

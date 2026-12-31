@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getRun, resumeHook } from "workflow/api";
+import { getRun, resumeHook, start } from "workflow/api";
 import { HookNotFoundError } from "workflow/errors";
 import { requireSession, supabaseServer } from "@/src/auth";
 import { clearChat, sendMessage, type ChatResult } from "@/src/brain/chat";
@@ -38,6 +38,8 @@ import { isToneOf } from "@/src/social/channel";
 import { isChannelId } from "@/src/social/channels";
 import { POSTERS } from "@/src/social/posters";
 import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/social/run";
+import { cancelSchedule, dropStaleSchedules, isTimeZone, getTimeZone, schedulePost, setScheduleRun, setTimeZone, zonedToInstant } from "@/src/schedule/posts";
+import { scheduledPostWorkflow } from "@/workflows/scheduled-post";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
 import { requireAdmin, researchRedirectUri } from "@/src/research/admin";
@@ -372,6 +374,7 @@ export async function saveSocialPost(channelId: string, postId: string, back: st
   const to = socialBack(path, back);
   if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
   const outcome = await getDeps().db.withOrg(orgId, (tx) => saveEdit(tx, channel, postId, String(formData.get("body") ?? "")));
+  await unschedule(orgId, channelId);
   revalidatePath(path);
   redirect(outcome === "ok" ? to("done", "saved") : to("error", outcome === "invalid" ? "length" : "invalid-input"));
 }
@@ -399,6 +402,7 @@ export async function setSocialPostStatus(channelId: string, postId: string, sta
   const to = socialBack(path, back);
   if (!UUID.test(postId) || !isPostStatus(status)) redirect(to("error", "invalid-input"));
   const outcome = await getDeps().db.withOrg(orgId, (tx) => setPostStatus(tx, channel, postId, status, email, String(formData.get("postLink") ?? "")));
+  await unschedule(orgId, channelId);
   revalidatePath("/", "layout");
   redirect(outcome === "ok" ? to("done", status) : to("error", outcome === "post-link" ? "post-link" : "invalid-input"));
 }
@@ -413,6 +417,7 @@ export async function publishSocialPost(channelId: string, postId: string, back:
   const to = socialBack(poster.path, back);
   if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
   const outcome = await poster.publish({ orgId, userId, email }, postId, formData.get("simulate"));
+  await unschedule(orgId, channelId);
   revalidatePath("/", "layout");
   const failed = {
     "not-configured": "not-configured",
@@ -424,6 +429,67 @@ export async function publishSocialPost(channelId: string, postId: string, back:
     unconfirmed: "post-unconfirmed",
   }[outcome as string];
   redirect(failed ? to("error", failed) : `${poster.path}?show=posted&done=published`);
+}
+
+/** Stops the workflows that were waiting for times that no longer stand. The row already says so; this only tidies up. */
+async function stopWaiting(runIds: string[]) {
+  for (const id of runIds) {
+    await getRun(id)
+      .cancel({ cancelReason: "The post was taken off the schedule" })
+      .catch(() => {});
+  }
+}
+
+/** Takes off the schedule every post of a network that is no longer approved. */
+async function unschedule(orgId: string, channelId: string) {
+  if (!isChannelId(channelId)) return;
+  await stopWaiting(await getDeps().db.withOrg(orgId, (tx) => dropStaleSchedules(tx, channelId)));
+}
+
+/**
+ * Posts: set the time an approved post goes out. The time is read on the organisation's clock.
+ * Nothing is sent now: a durable workflow waits, then posts exactly the approved text.
+ */
+export async function scheduleSocialPost(channelId: string, postId: string, back: string, formData: FormData) {
+  const { orgId, userId, email } = await requireSession();
+  const poster = posterOf(channelId);
+  const to = socialBack(poster.path, back);
+  if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
+  const { db } = getDeps();
+  const now = new Date();
+  const outcome = await db.withOrg(orgId, async (tx) => {
+    const runAt = zonedToInstant(String(formData.get("when") ?? ""), await getTimeZone(tx));
+    return runAt ? { runAt, result: await schedulePost(tx, { orgId, userId, email }, poster.channel.id, postId, runAt, now) } : null;
+  });
+  if (!outcome) redirect(to("error", "schedule-time"));
+  const { result, runAt } = outcome;
+  if (typeof result === "string") redirect(to("error", { "not-approved": "post-gone", past: "schedule-past", "too-far": "schedule-far" }[result]));
+  await stopWaiting(result.replaced);
+  const run = await start(scheduledPostWorkflow, [orgId, result.id, runAt.toISOString()]);
+  await db.withOrg(orgId, (tx) => setScheduleRun(tx, result.id, run.runId));
+  revalidatePath("/", "layout");
+  redirect(to("done", "scheduled"));
+}
+
+/** Posts: take a post off the schedule. It stays approved. */
+export async function cancelScheduledPost(channelId: string, postId: string, back: string) {
+  const { orgId } = await requireSession();
+  const poster = posterOf(channelId);
+  const to = socialBack(poster.path, back);
+  if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
+  await stopWaiting(await getDeps().db.withOrg(orgId, (tx) => cancelSchedule(tx, poster.channel.id, postId)));
+  revalidatePath("/", "layout");
+  redirect(to("done", "unscheduled"));
+}
+
+/** Calendar: the time zone the organisation's calendar and schedules are read in. Times already set keep their instant. */
+export async function setOrgTimeZone(formData: FormData) {
+  const { orgId } = await requireSession();
+  const timeZone = formData.get("timezone");
+  if (!isTimeZone(timeZone)) redirect("/calendar?error=timezone");
+  await getDeps().db.withOrg(orgId, (tx) => setTimeZone(tx, orgId, timeZone));
+  revalidatePath("/", "layout");
+  redirect("/calendar?done=timezone");
 }
 
 /** Posts: forget the connection to the network. */

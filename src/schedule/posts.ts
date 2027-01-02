@@ -120,10 +120,15 @@ const REASONS: Record<Exclude<PublishOutcome, "posted" | "unconfirmed"> | "not-c
   "not-connected": "The account was not connected at its time.",
   expired: "The account’s sign-in had run out. Connect again.",
   "daily-cap": "The day’s limit for posting through Markie was already reached.",
+  "rate-limited": "The network’s own limit for posting was reached, and it was still reached when Markie tried once more. Nothing was posted. Post it later, or by hand.",
   rejected: "The network refused the post. The reason is on the post.",
 };
 
 export type FireOutcome = "done" | "missed" | "unclear" | "nothing";
+/** Rate limited on the first try: the row waits again, once, until the time the network gave. */
+export type FireRetry = { retryAt: Date };
+/** After a limit lifts, wait this much longer before the one retry. */
+const RETRY_SLACK_MS = 60_000;
 
 /**
  * Runs when a scheduled time arrives. The row is claimed first, so a time fires once:
@@ -137,12 +142,14 @@ export async function firePost(
   scheduleId: string,
   now: Date,
   publish: (channelId: ChannelId, who: Who, postId: string) => Promise<PublishOutcome | "not-configured">,
-): Promise<FireOutcome> {
+  /** When the network says this person's posting may resume. Without it a rate limit is not retried. */
+  resumeAt?: (channelId: ChannelId, who: Who) => Promise<Date | null>,
+): Promise<FireOutcome | FireRetry> {
   const [row] = await db.withOrg(orgId, (tx) =>
-    tx.query<{ channel: ChannelId; post_id: string; by_user: string; by_email: string; late: boolean }>(
+    tx.query<{ channel: ChannelId; post_id: string; by_user: string; by_email: string; late: boolean; attempts: number }>(
       `update scheduled_posts set status = 'running', updated_at = now()
         where id = $1 and status = 'scheduled' and run_at <= $2::timestamptz + interval '1 minute'
-        returning channel, post_id, by_user, by_email, (run_at < $2::timestamptz - make_interval(hours => $3::int)) as late`,
+        returning channel, post_id, by_user, by_email, attempts, (run_at < $2::timestamptz - make_interval(hours => $3::int)) as late`,
       [scheduleId, now, GRACE_HOURS],
     ),
   );
@@ -172,6 +179,21 @@ export async function firePost(
   if (outcome === "unconfirmed") {
     await finish("unclear", "The network did not give a clear answer. Check there, then say which it was on the post.");
     return "unclear";
+  }
+  if (outcome === "rate-limited" && row.attempts === 0 && resumeAt) {
+    // One more try, at the time the network gave, and never a third: a second limit is told to a person.
+    const who = { orgId, userId: row.by_user, email: row.by_email };
+    const until = await resumeAt(row.channel, who).catch(() => null);
+    const retryAt = until ? new Date(until.getTime() + RETRY_SLACK_MS) : null;
+    if (retryAt && retryAt.getTime() - now.getTime() <= GRACE_HOURS * 3_600_000) {
+      const [again] = await db.withOrg(orgId, (tx) =>
+        tx.query<{ id: string }>(
+          `update scheduled_posts set status = 'scheduled', run_at = $2, attempts = 1, reason = $3, updated_at = now() where id = $1 and status = 'running' returning id`,
+          [scheduleId, retryAt, "The network’s limit for posting was reached at the first time. Trying once more."],
+        ),
+      );
+      if (again) return { retryAt };
+    }
   }
   await finish("missed", REASONS[outcome]);
   return "missed";

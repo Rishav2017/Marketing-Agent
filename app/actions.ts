@@ -40,6 +40,7 @@ import { POSTERS } from "@/src/social/posters";
 import { isPostStatus, rewritePost, saveEdit, setPostStatus } from "@/src/social/run";
 import { cancelSchedule, dropStaleSchedules, isTimeZone, getTimeZone, schedulePost, setScheduleRun, setTimeZone, zonedToInstant } from "@/src/schedule/posts";
 import { scheduledPostWorkflow } from "@/workflows/scheduled-post";
+import { reconcilePostWorkflow } from "@/workflows/reconcile-post";
 import { getAccessToken } from "@/src/google/connection";
 import { runGaReport } from "@/src/google/analytics";
 import { queryGsc } from "@/src/google/search-console";
@@ -425,6 +426,11 @@ export async function publishSocialPost(channelId: string, postId: string, back:
   const to = socialBack(poster.path, back);
   if (!UUID.test(postId)) redirect(to("error", "invalid-input"));
   const outcome = await poster.publish({ orgId, userId, email }, postId, formData.get("simulate"));
+  // No clear answer: look for the post on the network over the next half hour (read-only; it is never sent again).
+  let looking = false;
+  if (outcome === "unconfirmed" && poster.reconcile) {
+    looking = await start(reconcilePostWorkflow, [orgId, poster.channel.id, postId]).then(() => true, () => false);
+  }
   await unschedule(orgId, channelId);
   revalidatePath("/", "layout");
   const failed = {
@@ -433,8 +439,10 @@ export async function publishSocialPost(channelId: string, postId: string, back:
     "not-connected": "not-connected",
     expired: "connect-expired",
     "daily-cap": "post-cap",
+    "rate-limited": "post-limited",
     rejected: "post-rejected",
-    unconfirmed: "post-unconfirmed",
+    // A practice post is nowhere to be found, so nothing is promised about looking.
+    unconfirmed: looking && !formData.get("simulate") ? "post-unconfirmed-looking" : "post-unconfirmed",
   }[outcome as string];
   redirect(failed ? to("error", failed) : `${poster.path}?show=posted&done=published`);
 }

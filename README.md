@@ -635,3 +635,37 @@ article by its keyword only; the topic is shown to people on the Context page an
 
 No model call was added: the same calls get longer prompts, through the same budget gate and
 ledger. Prompt versions: article draft 2, LinkedIn 4, Facebook 2, X 2.
+
+## X, taken live: what the shared posting core learned
+
+X is the first network taken through everything a real account meets. What it surfaced went into
+the shared core (`src/social/publish.ts`, `src/social/reconcile.ts`) first, as optional parts of an
+`Account`, so LinkedIn and Facebook can adopt them without a change to the core.
+
+- **Renewing the sign-in, one request at a time** (`accessTokenFor` in `src/x/publish.ts`). X's
+  access token lasts two hours and its refresh token may be replaced on use. A request marks the
+  renewal as started under a row lock held only for that short transaction, asks X with no lock
+  and no transaction open, then stores the access token, refresh token and expiry in one statement.
+  A second request waits, reads again and uses the stored token. Only `invalid_grant` means
+  "connect again"; a network error or a server error is "try again" and leaves the connection alone.
+- **X's own limits** (`resumeAt` in `src/tools/x.ts`). X reports three limits in headers: the
+  15-minute window, the person's 24 hours and the app's 24 hours. Posting resumes at the LATEST
+  reset among the limits that are used up (on a 429, `retry-after` counts too). That time is kept
+  on the connection, and until it passes no post is claimed, so nothing is sent.
+- **Why a post was refused** (`classify`). A kind the app can act on: rate limited, duplicate, not
+  permitted, sign-in needed, invalid, other. It is read from the status, X's problem type and its
+  numbered error codes, never from the words of a message. X's docs give no problem type for a
+  repeated post, so "duplicate" is recognised only by the numbered code 187; without it the
+  refusal is "other" and X's own words are shown.
+- **Finding a post whose outcome is not known** (`reconcileXPost`). After "no clear answer" a
+  durable workflow reads the sending account's own posts created since the attempt, after 1, 5
+  and 30 minutes. The text is compared in the form X stores it (links become t.co addresses,
+  `& < >` become entities). Exactly one match is certain and the post is marked posted with its
+  link. A likeness (several matches, different punctuation, a cut-off copy) is shown for a person
+  to confirm. Not found: it stays unconfirmed with a note. This only reads; it never sends and
+  never makes a post sendable again.
+- **A scheduled post that meets a limit** waits once more, until a minute after the time X gave
+  (if that is within six hours), and is then tried once. A second limit ends it as missed, with
+  the reason on the post.
+
+Practice mode and the test client cover the same paths and never reach X.

@@ -11,6 +11,7 @@ import * as x from "../x/publish";
 import type { Channel, ChannelId } from "./channel";
 import { CHANNELS } from "./channels";
 import { isSimulation, type PublishOutcome } from "./publish";
+import type { ReconcileOutcome } from "./reconcile";
 
 type Who = { orgId: string; userId: string; email: string };
 
@@ -22,6 +23,10 @@ export type Poster = {
   /** Posts one approved post. In practice mode the real client is never built, so nothing can reach the network. */
   publish(who: Who, postId: string, simulate: unknown): Promise<PublishOutcome | "not-configured">;
   disconnect(who: Who): Promise<void>;
+  /** Looks on the network for a post whose outcome is not known. Read-only. Only networks taken live have it. */
+  reconcile?(orgId: string, postId: string): Promise<ReconcileOutcome | "not-configured">;
+  /** When the network says this person's posting may resume, if it is being held. */
+  limitedUntil?(who: Who): Promise<Date | null>;
 };
 
 export const POSTERS: Record<ChannelId, Poster> = {
@@ -69,6 +74,16 @@ export const POSTERS: Record<ChannelId, Poster> = {
     },
     async disconnect(who) {
       await getDeps().db.withOrg(who.orgId, (tx) => x.removeConnection(tx, who.userId));
+    },
+    async reconcile(orgId, postId) {
+      const settings = xSettings();
+      if (!settings) return "not-configured";
+      // In practice mode nothing was sent, so there is nothing to look for (and nothing is asked of X).
+      const api = settings.practice ? createPracticeXApi() : createXApi();
+      return x.reconcileXPost({ db: getDeps().db, api, encryptionKey: settings.encryptionKey, refresh: (token, now) => refreshTokens(settings.oauth, token, now) }, orgId, postId);
+    },
+    async limitedUntil(who) {
+      return getDeps().db.withOrg(who.orgId, (tx) => x.limitedUntil(tx, who.userId));
     },
   },
 };

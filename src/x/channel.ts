@@ -6,7 +6,7 @@ import { X_LINK, X_MAX, xLength } from "./count";
 export const X_TONES = ["punchy", "insightful", "casual"] as const;
 
 // Raise this with every change to the instructions or to what is sent.
-export const X_PROMPT_VERSION = 1;
+export const X_PROMPT_VERSION = 2;
 
 export const X: Channel = {
   id: "x",

@@ -54,7 +54,7 @@ export async function StrategyCard({ orgId, error, done }: { orgId: string; erro
             </p>
           )}
           <p className="muted small">
-            Saved {ago(s.savedAt)} by {s.savedBy}. Audience and positioning are kept for the writing agents; they do not use them yet.
+            Saved {ago(s.savedAt)} by {s.savedBy}. The writing agents read who you sell to from here; posts also read your positioning.
           </p>
         </div>
       ) : (

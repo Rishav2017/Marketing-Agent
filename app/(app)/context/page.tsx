@@ -6,6 +6,7 @@ import { getConnection } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadProfile } from "@/src/reddit/profile";
 import { isAdminEmail } from "@/src/research/admin";
+import { BrandCard } from "./brand-card";
 import { StrategyCard } from "./strategy-card";
 
 export const metadata = { title: "Context" };
@@ -93,6 +94,7 @@ export default async function ContextPage({ searchParams }: { searchParams: Prom
         )}
       </div>
       <StrategyCard orgId={orgId} error={error} done={done} />
+      <BrandCard orgId={orgId} error={error} done={done} />
     </>
   );
 }

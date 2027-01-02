@@ -1,5 +1,6 @@
 import type { Capability } from "../capability";
 import type { Db, Tx } from "../db/client";
+import { refreshMemory } from "../brand/memory";
 import { syncOutcomesIfStale } from "../outcomes/backfill";
 import { loadBoard, refreshBoard } from "./board";
 import { loadStrategy } from "../strategy/strategy";
@@ -108,6 +109,8 @@ export async function runBrain(
   await syncOutcomesIfStale(tx, orgId);
   const outcomes = ctx.outcomes ?? (await loadOutcomeSignals(tx, ctx.now));
   const strategy = ctx.strategy === undefined ? await loadStrategy(tx) : ctx.strategy;
+  // The memory the writing steps read is rebuilt from the same outcomes (code only, no model).
+  await refreshMemory(tx, orgId, ctx.now, outcomes);
   ctx = { ...ctx, outcomes, strategy };
   /** Article keywords already proposed in this pass, and by which rule. */
   const articleKeywords = new Map<string, string>();

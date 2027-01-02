@@ -20,6 +20,10 @@ export type PostSource = {
   product: { name: string; description: string; audience: string };
   articles: { topic: string; keyword: string }[];
   voice: string;
+  /** How the organisation says it differs, from its strategy. */
+  positioning?: string;
+  /** Earlier posts on this network and how each did, from the organisation's own records. */
+  past?: { worked: string[]; flopped: string[] };
 };
 
 /** Rules every network's writer follows. */
@@ -41,7 +45,10 @@ export function systemPrompt(p: { node: string; name: string; poster: string; ru
 You write one ${p.name} post for a company, ${p.poster}.
 
 You are given JSON. "product" is what the company sells, in its own words. "articles" are topics
-the company has written about. "voice" is its writing guide. "tone" says how this post should
+the company has written about. "voice" is its writing guide. "positioning", when present, is how
+the company says it differs: it may shape the point of view, and it is the company's own opinion,
+not a proven fact. "past", when present, lists earlier posts and how each did: lean towards what
+worked and away from what flopped, and never mention it or its figures. "tone" says how this post should
 sound. "topic", when present, is what the post must be about. "avoid" lists angles already used:
 choose a different one. For a rewrite, "current" is the post to rewrite: keep its point, change
 how it is said. For "adapt", "current" is a post the company wrote for another network: keep its

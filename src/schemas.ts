@@ -160,6 +160,8 @@ export const Draft = z.object({
   blocks: z.array(Block).max(150).optional(),
   /** A supporting article only: the published article its last line links to. Set by code (src/nodes/support-link.ts). */
   supports: z.object({ runId: z.guid(), url: z.string().max(2100), title: z.string().max(150) }).optional(),
+  /** The version of the organisation's voice guide this was written with; null for the built-in guide. Set by code. */
+  voiceVersion: z.number().int().nullable().optional(),
 });
 export type Draft = z.infer<typeof Draft>;
 

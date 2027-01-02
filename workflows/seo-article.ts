@@ -1,4 +1,5 @@
 import { createHook } from "workflow";
+import { loadBrand } from "@/src/brand/brand";
 import { getDeps } from "@/src/deps";
 import { approvalToken, recordDecision, requestApproval } from "@/src/nodes/approval";
 import { briefNode } from "@/src/nodes/brief";
@@ -141,11 +142,13 @@ async function draftStep(orgId: string, runId: string, attempt: number): Promise
     { db, limits, prices, orgId, runId },
     { name: attempt > 1 ? "draft-revision" : "draft", runStatus: "drafting", artifactKind: "draft" },
     async () => {
-      const { draft, usage } = await draftNode(input, brief, research, { model, revision });
+      // The brand is read from its stores: the voice guide, who the reader is, and what was tried before.
+      const brand = await db.withOrg(orgId, (tx) => loadBrand(tx, { channel: "seo" }));
+      const { draft, usage } = await draftNode(input, brief, research, { model, revision, brand });
       // A supporting article links to the article it supports. Code adds the line; the blocks the
       // claim check reads are the model's, unchanged.
       const link = await db.withOrg(orgId, (tx) => loadSupportLink(tx, runId));
-      return { artifact: withSupportLink(draft, link), usage };
+      return { artifact: { ...withSupportLink(draft, link), voiceVersion: brand.voiceVersion }, usage };
     },
   );
 }
@@ -191,7 +194,9 @@ async function checksStep(orgId: string, runId: string): Promise<NodeOutcome> {
     { db, limits, prices, orgId, runId },
     { name: "checks", runStatus: "checking", artifactKind: "checks" },
     async () => {
-      const { report, usage } = await checksNode(input, draft, brief, { model });
+      // Judged against the same guide the draft was written with.
+      const { voice } = await db.withOrg(orgId, (tx) => loadBrand(tx));
+      const { report, usage } = await checksNode(input, draft, brief, { model, voice });
       return { artifact: report, usage };
     },
   );

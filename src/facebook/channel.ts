@@ -5,7 +5,7 @@ import { RULES, systemPrompt } from "../social/draft";
 export const FACEBOOK_TONES = ["warm", "playful", "clear"] as const;
 
 // Raise this with every change to the instructions or to what is sent.
-export const FACEBOOK_PROMPT_VERSION = 1;
+export const FACEBOOK_PROMPT_VERSION = 2;
 
 export const FACEBOOK: Channel = {
   id: "facebook",

@@ -5,7 +5,7 @@ const HYPE = ["revolutionary", "game-changing", "game changing", "supercharge", 
 
 /** The text a figure in a post has to appear in to count as the organisation's own. */
 export const sourceText = (source: PostSource) =>
-  [source.product.name, source.product.description, source.product.audience, ...source.articles.flatMap((a) => [a.topic, a.keyword])].join("\n").toLowerCase();
+  [source.product.name, source.product.description, source.product.audience, source.positioning ?? "", ...source.articles.flatMap((a) => [a.topic, a.keyword])].join("\n").toLowerCase();
 
 /** Figures in a text that the organisation never gave: how a made-up statistic would get out. */
 export function unknownFigures(body: string, known: string): Set<string> {

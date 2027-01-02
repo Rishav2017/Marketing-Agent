@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadOutcomeSignals, priorityOf, PRIORITY_SAME_KEYWORD, PRIORITY_SHARED_WORD, sharedTokens, type OutcomeSignals } from "@/src/brain/outcomes";
+import { commonWords, loadOutcomeSignals, priorityOf, PRIORITY_SAME_KEYWORD, PRIORITY_SHARED_WORD, sharedTokens, type OutcomeSignals } from "@/src/brain/outcomes";
 import { dismissProposal, listProposals, runBrain, type Proposal } from "@/src/brain/proposals";
 import { RULES, type Rule } from "@/src/brain/rules";
 import { capabilities } from "@/src/capabilities";
@@ -62,8 +62,10 @@ async function climbing(db: Db, first = 14, latest = 8, firstAt = "2027-01-05T08
 
 describe("signals", () => {
   it("compares keywords by their words and orders by this organisation's own climbs", () => {
-    expect(sharedTokens("best ai app builder", "App Builder for startups")).toEqual(["app", "builder"]);
-    expect(sharedTokens("how to", "the best for you")).toEqual([]);
+    const none = new Set<string>();
+    expect(sharedTokens("best ai app builder", "App Builder for startups", none)).toEqual(["app", "builder"]);
+    expect(sharedTokens("ai app builder", "app builder for startups", new Set(["app"]))).toEqual(["builder"]);
+    expect(sharedTokens("to do", "to be", none)).toEqual([]);
     const signals: OutcomeSignals = {
       trends: [
         { runId: "r1", keyword: HEAD, first: 14, firstDay: "2027-01-05", latest: 8, latestDay: "2027-01-19", gained: 6 },
@@ -72,6 +74,7 @@ describe("signals", () => {
       ],
       clicks: new Map(),
       medianClicks: null,
+      commonWords: none,
     };
     expect(priorityOf("AI App Builder", signals)).toEqual({ priority: PRIORITY_SAME_KEYWORD, reason: "Moved up: “ai app builder” is climbing for you (14 on 5 Jan → 8 on 19 Jan)." });
     expect(priorityOf("app builder for startups", signals)).toEqual({
@@ -81,6 +84,23 @@ describe("signals", () => {
     // A small move and a slip raise nothing.
     expect(priorityOf("invoice maker templates", signals)).toEqual({ priority: 0, reason: null });
     expect(priorityOf("crm tools", signals)).toEqual({ priority: 0, reason: null });
+    // "app" is in most of this organisation's keywords: sharing only that word raises nothing.
+    const busy = { ...signals, commonWords: new Set(["app"]) };
+    expect(priorityOf("app icon maker", busy)).toEqual({ priority: 0, reason: null });
+    expect(priorityOf("app builder for startups", busy).reason).toContain("shares “builder”");
+    // The same keyword climbing still counts, common words or not.
+    expect(priorityOf(HEAD, { ...signals, commonWords: new Set(["app", "builder"]) }).priority).toBe(PRIORITY_SAME_KEYWORD);
+  });
+
+  it("finds an organisation's common words from its own tracked keywords, with no fixed list", () => {
+    // "app" is in 6 of 8 (more than half); "builder" is in 2 of 8.
+    const list = ["ai app builder", "app icon maker", "mobile app cost", "App Builder for startups", "app store fees", "app name ideas", "invoice templates", "crm tools"];
+    expect(commonWords(list)).toEqual(new Set(["app"]));
+    // Exactly half is not more than half.
+    expect(commonWords(["app one", "app two", "app three", "app four", "crm five", "crm six", "crm seven", "crm eight"])).toEqual(new Set());
+    // Too few keywords to say what is common; duplicates count once.
+    expect(commonWords(list.slice(0, 7))).toEqual(new Set());
+    expect(commonWords([...list.slice(0, 7), "AI app builder "])).toEqual(new Set());
   });
 });
 
@@ -199,6 +219,34 @@ describe("a climbing article", () => {
   });
 });
 
+describe("the organisation's common words", () => {
+  it("do not relate keywords: a word in most tracked keywords neither picks the supporting keyword nor moves suggestions up", async () => {
+    const { db } = await createTestDb();
+    await article(db);
+    await check(db, "2027-01-05T08:00:00Z", { [HEAD]: [14, URL_A] });
+    // "app" is in 7 of 9 tracked keywords. "builder" is in 2.
+    await check(db, "2027-01-19T08:00:00Z", {
+      [HEAD]: [8, URL_A],
+      "app icon maker": [null, null],
+      "mobile app cost": [30, null],
+      "app store screenshots": [15, "https://acme.com/screens"],
+      "no code app builder": [null, null],
+      "invoice templates": [16, "https://acme.com/invoices"],
+      "app name ideas": [null, null],
+      "app launch checklist": [60, null],
+      "crm tools": [70, null],
+    });
+    expect((await db.withOrg(ORG, (tx) => loadOutcomeSignals(tx, NOW))).commonWords).toEqual(new Set(["app"]));
+    const all = await pass(db);
+    // The supporting keyword shares "builder", not merely "app".
+    const [p] = open(all, CLIMB);
+    expect(p.input.keyword).toBe("no code app builder");
+    // A page-two suggestion that shares only "app" is not moved up.
+    const screens = open(all, "striking-distance-article").find((s) => s.input.keyword === "app store screenshots")!;
+    expect(screens).toMatchObject({ priority: 0, priorityReason: null });
+  });
+});
+
 describe("one keyword, one article suggestion", () => {
   it("lets the earlier rule keep a keyword two rules both propose", async () => {
     const { db } = await createTestDb();
@@ -306,7 +354,7 @@ describe("limits that outcomes do not change", () => {
     await climbing(db);
     const other = await pass(db, OTHER_ORG);
     expect(other).toEqual([]);
-    expect(await db.withOrg(OTHER_ORG, (tx) => loadOutcomeSignals(tx, NOW))).toEqual({ trends: [], clicks: new Map(), medianClicks: null });
+    expect(await db.withOrg(OTHER_ORG, (tx) => loadOutcomeSignals(tx, NOW))).toEqual({ trends: [], clicks: new Map(), medianClicks: null, commonWords: new Set() });
     expect(await db.withOrg(OTHER_ORG, (tx) => tx.query(`select 1 from outcomes`))).toEqual([]);
   });
 });

@@ -23,8 +23,13 @@ export type OutcomeSignals = {
   clicks: Map<string, number>;
   /** The median of those, or null when fewer than MIN_ARTICLES_FOR_MEDIAN articles have any data. */
   medianClicks: number | null;
+  /**
+   * Words in more than half of this organisation's tracked keywords ("app" for an app builder).
+   * They say nothing about which keywords are related, so they are ignored when keywords are compared.
+   */
+  commonWords: Set<string>;
 };
-export const NO_OUTCOMES: OutcomeSignals = { trends: [], clicks: new Map(), medianClicks: null };
+export const NO_OUTCOMES: OutcomeSignals = { trends: [], clicks: new Map(), medianClicks: null, commonWords: new Set() };
 
 export const TREND_WINDOW_DAYS = 90;
 export const MIN_TREND_DAYS = 7;
@@ -32,6 +37,13 @@ export const CLICK_WINDOW_DAYS = 28;
 export const MIN_ARTICLES_FOR_MEDIAN = 3;
 /** A movement smaller than this is noise, in either direction. */
 export const MOVED_PLACES = 3;
+/** A word in more than this share of the tracked keywords is common to the organisation, not to a topic. */
+export const COMMON_WORD_SHARE = 0.5;
+/**
+ * Below this many tracked keywords no word is treated as common: on a short list, the words of
+ * one real topic easily make up more than half of it, and ignoring them would hide that topic.
+ */
+export const MIN_KEYWORDS_FOR_COMMON = 8;
 
 const DAY = 86_400_000;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -64,17 +76,31 @@ export async function loadOutcomeSignals(tx: Tx, now: Date): Promise<OutcomeSign
   const sorted = [...clicks.values()].sort((x, y) => x - y);
   const mid = Math.floor(sorted.length / 2);
   const medianClicks = sorted.length < MIN_ARTICLES_FOR_MEDIAN ? null : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  return { trends, clicks, medianClicks };
+  const tracked = await tx.query<{ keyword: string }>(`select keyword from tracked_keywords`);
+  return { trends, clicks, medianClicks, commonWords: commonWords(tracked.map((k) => k.keyword)) };
 }
 
-const STOP = new Set(["the", "and", "for", "with", "best", "how", "what", "why", "your", "you", "top", "free", "from", "that", "this", "are", "can"]);
-/** The words two keywords are compared by: lowercase, three letters or more, no filler words. */
+/** The words of a keyword: lowercase, three letters or more. */
 export function tokens(keyword: string): Set<string> {
-  return new Set(keyword.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !STOP.has(w)));
+  return new Set(keyword.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3));
 }
-export function sharedTokens(a: string, b: string): string[] {
+
+/**
+ * The words that appear in more than COMMON_WORD_SHARE of the organisation's tracked keywords.
+ * Worked out from the organisation's own list: there is no fixed list of words to ignore.
+ */
+export function commonWords(keywords: string[]): Set<string> {
+  const distinct = [...new Set(keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))];
+  if (distinct.length < MIN_KEYWORDS_FOR_COMMON) return new Set();
+  const count = new Map<string, number>();
+  for (const k of distinct) for (const w of tokens(k)) count.set(w, (count.get(w) ?? 0) + 1);
+  return new Set([...count].filter(([, n]) => n > distinct.length * COMMON_WORD_SHARE).map(([w]) => w));
+}
+
+/** The words two keywords have in common, leaving out the organisation's common words. */
+export function sharedTokens(a: string, b: string, common: ReadonlySet<string>): string[] {
   const other = tokens(b);
-  return [...tokens(a)].filter((w) => other.has(w)).sort();
+  return [...tokens(a)].filter((w) => other.has(w) && !common.has(w)).sort();
 }
 
 export const PRIORITY_SAME_KEYWORD = 20;
@@ -83,7 +109,7 @@ export const PRIORITY_SHARED_WORD = 10;
 /**
  * How far up the list an article suggestion goes, from this organisation's own climbs.
  * - The suggestion's keyword is itself climbing: PRIORITY_SAME_KEYWORD.
- * - It shares a word with a climbing keyword: PRIORITY_SHARED_WORD.
+ * - It shares a word with a climbing keyword, other than the organisation's common words: PRIORITY_SHARED_WORD.
  * Otherwise 0. The reason names the keyword, the shared word and the figures.
  */
 export function priorityOf(keyword: string, signals: OutcomeSignals): { priority: number; reason: string | null } {
@@ -93,7 +119,7 @@ export function priorityOf(keyword: string, signals: OutcomeSignals): { priority
   const same = climbers.find((t) => t.keyword.toLowerCase() === mine);
   if (same) return { priority: PRIORITY_SAME_KEYWORD, reason: `Moved up: “${same.keyword}” is climbing for you (${citeTrend(same)}).` };
   for (const t of climbers) {
-    const shared = sharedTokens(mine, t.keyword);
+    const shared = sharedTokens(mine, t.keyword, signals.commonWords);
     if (shared.length) return { priority: PRIORITY_SHARED_WORD, reason: `Moved up: shares “${shared[0]}” with “${t.keyword}”, which is climbing for you (${citeTrend(t)}).` };
   }
   return { priority: 0, reason: null };

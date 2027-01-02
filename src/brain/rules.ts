@@ -267,7 +267,8 @@ export const RULES: readonly Rule[] = [
       const published = new Map(of(board, "article").filter((a) => a.data.status === "published").map((a) => [text(a.data.runId), a]));
       const used = new Set<string>();
       const out: Draft[] = [];
-      const climbs = (ctx.outcomes ?? NO_OUTCOMES).trends
+      const { trends, commonWords } = ctx.outcomes ?? NO_OUTCOMES;
+      const climbs = trends
         .filter((t) => t.gained >= MOVED_PLACES && t.latest >= PAGE_ONE.from && t.latest <= PAGE_ONE.to && published.has(t.runId))
         .sort((a, b) => b.gained - a.gained || a.keyword.localeCompare(b.keyword) || a.runId.localeCompare(b.runId));
       for (const t of climbs) {
@@ -275,7 +276,7 @@ export const RULES: readonly Rule[] = [
         const head = new Set([t.keyword.toLowerCase(), text(article.data.keyword).toLowerCase()]);
         // A related keyword the organisation tracks, with no article, that is not on pages one or two.
         const [candidate] = of(board, "keyword_position")
-          .map((k) => ({ k, keyword: text(k.data.keyword), shared: sharedTokens(text(k.data.keyword), t.keyword) }))
+          .map((k) => ({ k, keyword: text(k.data.keyword), shared: sharedTokens(text(k.data.keyword), t.keyword, commonWords) }))
           .filter((c) => c.shared.length > 0 && !head.has(c.keyword.toLowerCase()))
           .filter((c) => !written.has(c.keyword.toLowerCase()) && !used.has(c.keyword.toLowerCase()))
           .filter((c) => c.k.score === null || c.k.score > STRIKING.to)

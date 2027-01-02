@@ -66,6 +66,9 @@ describe("signals", () => {
     expect(sharedTokens("best ai app builder", "App Builder for startups", none)).toEqual(["app", "builder"]);
     expect(sharedTokens("ai app builder", "app builder for startups", new Set(["app"]))).toEqual(["builder"]);
     expect(sharedTokens("to do", "to be", none)).toEqual([]);
+    // Filler never relates two keywords, even with no common words known (a short keyword list).
+    expect(sharedTokens("best crm with free trial", "best invoice tool for your team", none)).toEqual([]);
+    expect(sharedTokens("how to price your app", "how to name your app", none)).toEqual(["app"]);
     const signals: OutcomeSignals = {
       trends: [
         { runId: "r1", keyword: HEAD, first: 14, firstDay: "2027-01-05", latest: 8, latestDay: "2027-01-19", gained: 6 },
@@ -88,11 +91,13 @@ describe("signals", () => {
     const busy = { ...signals, commonWords: new Set(["app"]) };
     expect(priorityOf("app icon maker", busy)).toEqual({ priority: 0, reason: null });
     expect(priorityOf("app builder for startups", busy).reason).toContain("shares “builder”");
+    // A short list has no common words yet: sharing only "best" still raises nothing.
+    expect(priorityOf("best invoice templates", { ...signals, trends: [{ ...signals.trends[0], keyword: "best ai app builder" }] })).toEqual({ priority: 0, reason: null });
     // The same keyword climbing still counts, common words or not.
     expect(priorityOf(HEAD, { ...signals, commonWords: new Set(["app", "builder"]) }).priority).toBe(PRIORITY_SAME_KEYWORD);
   });
 
-  it("finds an organisation's common words from its own tracked keywords, with no fixed list", () => {
+  it("finds an organisation's common words from its own tracked keywords", () => {
     // "app" is in 6 of 8 (more than half); "builder" is in 2 of 8.
     const list = ["ai app builder", "app icon maker", "mobile app cost", "App Builder for startups", "app store fees", "app name ideas", "invoice templates", "crm tools"];
     expect(commonWords(list)).toEqual(new Set(["app"]));

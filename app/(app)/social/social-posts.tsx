@@ -38,7 +38,9 @@ const errors = (channel: Channel): Record<string, string> => {
     "connect-failed": `${N} was not connected: ${N} did not complete the sign-in. Try again.`,
     "post-cap": `Today’s limit for posting through Markie is reached. Post it tomorrow, or use “Copy and open ${N}”.`,
     "post-rejected": `${N} refused the post, so nothing was posted. The reason is shown on the post.`,
+    "post-limited": `${N}’s own limit for posting is reached, so nothing was posted. Markie sends nothing to ${N} until the time ${N} gave; try again after it.`,
     "post-unconfirmed": `${N} did not answer, so Markie cannot tell whether the post went out. Check ${N}, then say which it was on the post below. It will not be sent again.`,
+    "post-unconfirmed-looking": `${N} did not answer, so Markie cannot tell whether the post went out. Markie will look for it on ${N} over the next half hour and mark it posted if it is there. It will not be sent again.`,
     "cross-busy": "Drafts are being written there right now. Try again in a moment.",
     "schedule-time": "Pick a date and a time.",
     "schedule-past": "That time has already passed. Pick a later one.",
@@ -58,6 +60,17 @@ const dones = (channel: Channel): Record<string, string> => ({
   scheduled: "Scheduled. It goes out at that time unless you change or cancel it. It is on the Calendar too.",
   unscheduled: "Taken off the schedule. The post is still approved.",
 });
+
+/** What a refusal means for the person, by its kind. The network's own words follow it. */
+const REFUSED: Record<string, (N: string) => string> = {
+  rate_limited: (N) => `${N}’s own limit for posting was reached, so nothing was posted. Try again later. ${N} said:`,
+  duplicate: (N) => `${N} refused this post because the same text was posted before, so nothing was posted. Change the text to post it. ${N} said:`,
+  not_permitted: (N) => `${N} does not allow this account or app to post, so nothing was posted. ${N} said:`,
+  sign_in: (N) => `${N} no longer accepts the sign-in, so nothing was posted. Connect again. ${N} said:`,
+  invalid: (N) => `${N} did not accept the text as it is, so nothing was posted. ${N} said:`,
+  unavailable: () => `Nothing was posted:`,
+  other: (N) => `${N} refused this post, so nothing was posted:`,
+};
 
 type Batch = { id: string; status: string; wanted: number; written: number; topic: string | null; adapt_from: string | null; stopped_early: string | null; error: string | null; created_at: Date };
 
@@ -273,6 +286,21 @@ export async function SocialPosts(props: {
                     , then say which it was.
                   </p>
                 )}
+                {p.status === "unconfirmed" && p.reconcile?.result === "suggested" && p.reconcile.url && /^https:\/\//.test(p.reconcile.url) && (
+                  <p className="post-alert">
+                    Markie found a post on {N} that looks like this one but is not word for word the same:{" "}
+                    <a href={p.reconcile.url} target="_blank" rel="noopener noreferrer">
+                      open it
+                    </a>
+                    . If it is this post, choose “It was posted”.
+                  </p>
+                )}
+                {p.status === "unconfirmed" && p.reconcile?.result === "none" && (
+                  <p className="muted small">
+                    Markie looked on {N} {p.reconcile.checks === 1 ? "once" : `${p.reconcile.checks} times`}, last {ago(new Date(p.reconcile.checkedAt))}, and did not find it. {N} can be slow to
+                    list a new post, so it stays here for you to decide.
+                  </p>
+                )}
                 {waiting && (
                   <p className="post-scheduled">
                     <strong>Scheduled for {formatWhen(waiting.run_at, timeZone)}</strong> ({timeZone}), by {waiting.by_email}. Editing the post takes it off the schedule.
@@ -283,9 +311,11 @@ export async function SocialPosts(props: {
                     Scheduled for {formatWhen(plan.run_at, timeZone)}, {plan.status === "missed" ? "but not posted" : "outcome not known"}: {plan.reason ?? "no reason was recorded."}
                   </p>
                 )}
-                {p.status === "approved" && p.publish_error && <p className="post-alert">
-                    {N} refused this post, so nothing was posted: {p.publish_error}
-                  </p>}
+                {p.status === "approved" && p.publish_error && (
+                  <p className="post-alert">
+                    {REFUSED[p.publish_error_kind ?? "other"]?.(N) ?? REFUSED.other(N)} {p.publish_error}
+                  </p>
+                )}
                 {p.checks.length > 0 && p.status !== "posted" && (
                   <ul className="post-checks">
                     {p.checks.map((c) => (

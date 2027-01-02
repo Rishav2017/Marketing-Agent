@@ -54,6 +54,11 @@ export default async function XPage({ searchParams }: { searchParams: Promise<So
                       ? "X stopped accepting the sign-in. Connect again to post from here."
                       : "Approved posts can go straight to this X account, now or at a time you schedule. X charges the app for each post it publishes."}
                   </p>
+                  {connection.limitedUntil && (
+                    <p className="post-alert">
+                      X’s limit for posting is reached. Markie sends nothing to X before {connection.limitedUntil.toISOString().slice(0, 16).replace("T", " ")} UTC, the time X gave.
+                    </p>
+                  )}
                 </div>
                 <div className="row">
                   {connection.invalid && (

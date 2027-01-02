@@ -220,7 +220,7 @@ export async function setPostStatus(tx: Tx, channel: Channel, postId: string, st
         set status = $2, post_url = $3, decided_by = $4, decided_at = now(), updated_at = now(),
             posted_via = case when $2 = 'posted' then coalesce(posted_via, case when status in ('unconfirmed', 'posting') then 'api' else 'manual' end) end,
             remote_id = case when $2 = 'posted' then remote_id end,
-            publish_error = null
+            publish_error = null, publish_error_kind = null, reconcile = null
       where id = $1 and status = any($5::text[])
         and (status <> 'posting' or publish_started_at < now() - make_interval(mins => $6))
       returning id`,
@@ -245,5 +245,7 @@ export type PostRow = {
   posted_via: "manual" | "api" | "practice" | null;
   publish_error: string | null;
   publish_started_at: Date | null;
+  publish_error_kind: string | null;
+  reconcile: { result: "none" | "suggested"; checkedAt: string; checks: number; url?: string | null } | null;
 };
-export const POST_COLUMNS = `id, batch_id, tone, angle, body, checks, status, rewrites, edited, post_url, created_at, decided_at, posted_via, publish_error, publish_started_at`;
+export const POST_COLUMNS = `id, batch_id, tone, angle, body, checks, status, rewrites, edited, post_url, created_at, decided_at, posted_via, publish_error, publish_started_at, publish_error_kind, reconcile`;

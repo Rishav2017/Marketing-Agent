@@ -280,7 +280,7 @@ describe("posting to X", () => {
       calls.push({ url, init });
       return json({ data: { id: "1445880548472328192", text: "Hello" } }, 201);
     }) as unknown as typeof fetch);
-    expect(await ok.publish({ accessToken: "at", text: "Hello", attempt: "post-1-123" })).toEqual({ id: "1445880548472328192" });
+    expect(await ok.publish({ accessToken: "at", text: "Hello", attempt: "post-1-123" })).toEqual({ id: "1445880548472328192", limitedUntil: null });
     expect(calls[0].url).toBe("https://api.x.com/2/tweets");
     expect(calls[0].init.method).toBe("POST");
     expect(JSON.parse(calls[0].init.body as string)).toEqual({ text: "Hello" });

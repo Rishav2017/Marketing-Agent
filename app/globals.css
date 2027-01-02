@@ -688,3 +688,19 @@ button.offer-cta:hover { filter: brightness(1.08); }
 .slips { display: grid; gap: 6px; margin-bottom: 10px; }
 .slips ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .priority-note { margin-top: -4px; }
+
+/* Strategy card on Context. */
+.strategy { margin-top: 16px; display: grid; gap: 12px; }
+.strategy-now { display: grid; gap: 8px; }
+.strategy-split { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.strategy-split li { display: grid; grid-template-columns: 84px minmax(60px, 1fr) minmax(0, 170px); gap: 10px; align-items: center; }
+.strategy-split li.off { opacity: 0.55; }
+.strategy-split .bar { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.strategy-split .bar span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.strategy-edit > summary { display: inline-flex; cursor: pointer; list-style: none; }
+.strategy-edit > summary::-webkit-details-marker { display: none; }
+.strategy-edit form { margin-top: 12px; max-width: 640px; }
+.strategy-shares { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; min-width: 0; }
+.strategy-shares legend { padding: 0 6px; font-size: 13px; color: var(--muted); }
+.strategy-shares input { width: 100%; }
+@media (max-width: 520px) { .strategy-split li { grid-template-columns: 70px 1fr; } .strategy-split li > :last-child { grid-column: 1 / -1; } }

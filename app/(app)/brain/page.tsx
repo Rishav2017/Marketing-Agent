@@ -34,6 +34,7 @@ function Suggestion({ p, blocked }: { p: Proposal; blocked: boolean }) {
       <div className="chips">
         <span className="chip sub">Starts: {agent(p.capability)}</span>
         {p.depth > 0 && <span className="chip">Follows earlier brain work</span>}
+        {p.tier === 1 && p.status === "proposed" && <span className="chip high">Serves your goal</span>}
         <span className="muted small">{ago(p.createdAt)}</span>
       </div>
       <h3>{p.title}</h3>

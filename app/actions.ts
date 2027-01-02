@@ -44,6 +44,7 @@ import { getAccessToken } from "@/src/google/connection";
 import { runGaReport } from "@/src/google/analytics";
 import { queryGsc } from "@/src/google/search-console";
 import { syncOutcomes } from "@/src/outcomes/backfill";
+import { CHANNELS, saveStrategy, StrategyInput } from "@/src/strategy/strategy";
 import { collectSearchOutcomes } from "@/src/outcomes/search";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
 import { isThreadStatus, setThreadStatus } from "@/src/reddit/status";
@@ -495,6 +496,28 @@ export async function setOrgTimeZone(formData: FormData) {
   await getDeps().db.withOrg(orgId, (tx) => setTimeZone(tx, orgId, timeZone));
   revalidatePath("/", "layout");
   redirect("/calendar?done=timezone");
+}
+
+/**
+ * Strategy: save a new version. It guides the order of the brain's suggestions and which channels
+ * get any; it starts nothing and caps no spending.
+ */
+export async function saveOrgStrategy(formData: FormData) {
+  const { orgId, email } = await requireSession();
+  const text = (name: string) => String(formData.get(name) ?? "");
+  const parsed = StrategyInput.safeParse({
+    goal: text("goal"),
+    target: text("target"),
+    split: Object.fromEntries(CHANNELS.map((c) => [c, /^\d{1,3}$/.test(text(`split_${c}`).trim()) ? Number(text(`split_${c}`)) : -1])),
+    audienceRole: text("audienceRole"),
+    audienceCompany: text("audienceCompany"),
+    audienceProblem: text("audienceProblem"),
+    positioning: text("positioning"),
+  });
+  if (!parsed.success) redirect(`/context?error=${parsed.error.issues.some((i) => i.path[0] === "split") ? "split" : "strategy"}#strategy`);
+  await getDeps().db.withOrg(orgId, (tx) => saveStrategy(tx, orgId, parsed.data, email));
+  revalidatePath("/", "layout");
+  redirect("/context?done=strategy#strategy");
 }
 
 /**

@@ -590,6 +590,8 @@ It is an input to the brain, above the capability registry. It starts nothing, n
 
 **Channel of a rule:** the channel of the capability it proposes (`CHANNEL_OF_CAPABILITY`), not of its trigger. "A published article suggests a Reddit scan" is Reddit work and obeys Reddit's share.
 
+**Precedence, on purpose:** the goal tier comes before outcome evidence. A climbing off-goal suggestion is listed below an on-goal one with no evidence; it is lower, not suppressed. The "signups" goal cannot be checked against outcomes until conversions are recorded.
+
 With no strategy saved, ordering is exactly what it was before. Suggestions made in the chat are a person's own request and are not suppressed or reordered.
 
 Not done yet: audience and positioning are stored and shown but no writing step reads them; they and the product profile are to be reconciled into one source when drafting uses them.

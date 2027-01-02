@@ -697,7 +697,8 @@ button.offer-cta:hover { filter: brightness(1.08); }
 .strategy-split li.off { opacity: 0.55; }
 .strategy-split .bar { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
 .strategy-split .bar span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
-.strategy-edit > summary { display: inline-flex; cursor: pointer; list-style: none; }
+.strategy-edit > summary { display: inline-flex; cursor: pointer; list-style: none; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; font-weight: 550; font-size: 14px; }
+.strategy-edit > summary:hover { background: var(--soft); }
 .strategy-edit > summary::-webkit-details-marker { display: none; }
 .strategy-edit form { margin-top: 12px; max-width: 640px; }
 .strategy-shares { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; min-width: 0; }

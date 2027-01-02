@@ -12,6 +12,13 @@ import { PRIORITY_SAME_KEYWORD } from "./outcomes";
  *
  * The strategy boost is at most STRATEGY_BOOST_MAX, which is below the smallest outcome boost:
  * a number typed into a plan never outranks evidence of what is working.
+ *
+ * Precedence, on purpose: the goal tier comes before outcome evidence. An off-goal suggestion
+ * with a strong outcome boost is listed below an on-goal one with none. It is not suppressed,
+ * only lower: the goal says what the organisation wants, evidence orders the work inside that.
+ *
+ * Suggestions a person asked for in the chat (rule "chat") never pass through here: an explicit
+ * request is not suppressed or reordered by a standing plan, even for a channel at 0%.
  */
 
 /**
@@ -32,13 +39,16 @@ export const CHANNEL_OF_CAPABILITY: Record<string, Channel> = {
   "meta-ads-plan": "ads",
 };
 
-/** Which rules serve which goal. A rule not listed for the goal still proposes, in the lower tier. */
+/**
+ * Which rules serve which goal. A rule not listed for the goal still proposes, in the lower tier.
+ * "signups" is a judgment that cannot be checked against outcomes yet: nothing records conversions.
+ */
 export const GOAL_RULES: Record<Goal, readonly string[]> = {
   search_traffic: ["thin-page-article", "reddit-question-article", "striking-distance-article", "climber-supporting-article", "stale-audit", "stale-positions"],
   signups: ["thin-page-article", "striking-distance-article", "climber-supporting-article", "article-reddit-scan", "clicks-linkedin-post", "clicks-x-post"],
   awareness: ["article-reddit-scan", "reddit-question-article", "article-linkedin-post", "clicks-linkedin-post", "clicks-x-post"],
   community: ["article-reddit-scan", "reddit-question-article"],
-  thought_leadership: ["article-linkedin-post", "clicks-linkedin-post", "clicks-x-post", "climber-supporting-article"],
+  thought_leadership: ["article-linkedin-post", "clicks-linkedin-post", "clicks-x-post"],
 };
 
 /** Share of the plan -> boost. Buckets, so a point or two of share changes nothing. */

@@ -92,6 +92,9 @@ describe("the tables that place a suggestion", () => {
   });
 
   it("the goal table names only real rules, and every rule serves at least one goal", () => {
+    // The climber is SEO content work: it serves search traffic and signups, not thought leadership.
+    expect(GOAL_RULES.thought_leadership).not.toContain("climber-supporting-article");
+    expect(GOAL_RULES.search_traffic).toContain("climber-supporting-article");
     const ids = RULES.map((r) => r.id);
     expect(Object.keys(GOAL_RULES).sort()).toEqual(Object.keys(GOALS).sort());
     for (const [goal, rules] of Object.entries(GOAL_RULES)) for (const id of rules) expect(ids, `${goal}: ${id}`).toContain(id);
@@ -132,6 +135,12 @@ describe("the tables that place a suggestion", () => {
     expect(place({ id: "clicks-x-post", capability: "x-posts" }, s, none)).toEqual({ suppressed: false, tier: 0, priority: 0, reason: null, strategyVersion: 3 });
     // No share: suppressed, whatever the outcome says.
     expect(place({ id: "x", capability: "ads-plan" }, s, outcome)).toEqual({ suppressed: true });
+    // Precedence on purpose: a climbing off-goal suggestion has the higher priority but the lower tier.
+    const community = strategy({ goal: "community" });
+    const offGoalClimber = place(rule, community, { priority: PRIORITY_SAME_KEYWORD, reason: "Moved up: “x” is climbing for you (14 on 5 Jan → 8 on 19 Jan)." });
+    const onGoalPlain = place({ id: REDDIT, capability: "reddit-threads" }, community, none);
+    expect(offGoalClimber).toMatchObject({ suppressed: false, tier: 0, priority: PRIORITY_SAME_KEYWORD + 4 });
+    expect(onGoalPlain).toMatchObject({ suppressed: false, tier: 1, priority: 4 });
     // Evidence beats the plan: an outcome boost on a small channel outranks the largest plan boost alone.
     const small = place(rule, strategy({ split: { seo: 10, reddit: 50, linkedin: 20, facebook: 10, x: 10, ads: 0 } }), outcome);
     const big = place(rule, s, none);
@@ -203,6 +212,18 @@ describe("the brain under a strategy", () => {
     expect(kept).toMatchObject({ status: "dismissed", tier: 0, priority: 0, priorityReason: null, strategyVersion: null });
     // And everything on a channel now at 0% is gone from the open list.
     expect(open(all).filter((p) => CHANNEL_OF_CAPABILITY[p.capability] !== "reddit")).toEqual([]);
+  });
+
+  it("leaves a suggestion made in the chat alone, even on a channel with no share", async () => {
+    const { db } = await createTestDb();
+    await seed(db);
+    await db.withOrg(ORG, (tx) =>
+      tx.query(`insert into brain_proposals (org_id, rule, key, capability, title, reason, input) values ($1, 'chat', 'asked', 'reddit-threads', 'Scan Reddit', 'You asked for it.', '{}')`, [ORG]),
+    );
+    await save(db, { split: { seo: 100, reddit: 0, linkedin: 0, facebook: 0, x: 0, ads: 0 } });
+    const all = open(await pass(db));
+    expect(all.filter((p) => p.capability === "reddit-threads").map((p) => p.rule)).toEqual(["chat"]);
+    expect(all.find((p) => p.rule === "chat")).toMatchObject({ tier: 0, priority: 0, priorityReason: null, strategyVersion: null });
   });
 
   it("reorders open suggestions when the strategy changes, and one organisation's strategy does not reach another", async () => {

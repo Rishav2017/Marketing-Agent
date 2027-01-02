@@ -80,14 +80,21 @@ export async function loadOutcomeSignals(tx: Tx, now: Date): Promise<OutcomeSign
   return { trends, clicks, medianClicks, commonWords: commonWords(tracked.map((k) => k.keyword)) };
 }
 
-/** The words of a keyword: lowercase, three letters or more. */
+/**
+ * Filler that never names a topic, whatever the organisation sells. Kept short on purpose: it
+ * works alongside commonWords, which finds the organisation's own common words ("app") but only
+ * from MIN_KEYWORDS_FOR_COMMON keywords up. Without this, a short list would relate two keywords by "best".
+ */
+const FILLER = new Set(["the", "and", "for", "with", "best", "how", "what", "why", "your", "you", "top", "free", "from", "that", "this", "are", "can"]);
+
+/** The words of a keyword: lowercase, three letters or more, no filler. */
 export function tokens(keyword: string): Set<string> {
-  return new Set(keyword.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3));
+  return new Set(keyword.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !FILLER.has(w)));
 }
 
 /**
  * The words that appear in more than COMMON_WORD_SHARE of the organisation's tracked keywords.
- * Worked out from the organisation's own list: there is no fixed list of words to ignore.
+ * Worked out from the organisation's own list, so no domain word is ever hard-coded.
  */
 export function commonWords(keywords: string[]): Set<string> {
   const distinct = [...new Set(keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))];

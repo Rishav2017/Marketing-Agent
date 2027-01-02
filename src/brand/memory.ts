@@ -118,7 +118,9 @@ export async function loadPast(tx: Tx, channel: MemoryChannel): Promise<Past | n
   const of = async (verdict: Verdict) =>
     (
       await tx.query<Row>(`select ${COLUMNS} from campaign_memory where channel = $1 and verdict = $2 order by happened_on desc, artifact_id limit $3`, [channel, verdict, PAST_PER_VERDICT])
-    ).map((r) => `${r.subject}${r.keyword ? ` (keyword: ${r.keyword})` : ""}: ${r.evidence}`);
+      // An article is named by its keyword only: its topic can come from a suggestion made from a
+      // web page, and a writing step is given nothing that did. A post's angle is the organisation's own.
+    ).map((r) => `${r.keyword ?? r.subject}: ${r.evidence}`);
   const past = { worked: await of("worked"), flopped: await of("flopped") };
   return past.worked.length + past.flopped.length ? past : null;
 }

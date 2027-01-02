@@ -229,8 +229,8 @@ describe("campaign memory", () => {
     await seed(db);
     await db.withOrg(ORG, (tx) => refreshMemory(tx, ORG, NOW));
     expect(await db.withOrg(ORG, (tx) => loadPast(tx, "seo"))).toEqual({
-      worked: ['How to pick an AI app builder (keyword: ai app builder): "ai app builder" climbed from 14 on 1 Feb → 8 on 20 Feb'],
-      flopped: ['App store fees explained (keyword: app store fees): "app store fees" slipped from 6 on 1 Feb → 12 on 20 Feb'],
+      worked: ['ai app builder: "ai app builder" climbed from 14 on 1 Feb → 8 on 20 Feb'],
+      flopped: ['app store fees: "app store fees" slipped from 6 on 1 Feb → 12 on 20 Feb'],
     });
     expect(await db.withOrg(ORG, (tx) => loadPast(tx, "x"))).toBeNull();
     const brand = await db.withOrg(ORG, (tx) => loadBrand(tx, { channel: "seo" }));

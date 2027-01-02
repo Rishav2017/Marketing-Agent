@@ -630,8 +630,8 @@ The article writer is not given the positioning: its grounding rules forbid clai
 publisher's own product. The audience and the memory reach it as tagged data with an instruction
 never to state or cite them, and the claim check still reads only the draft's blocks and the
 research facts, so a line of memory cannot become a citable fact. An article's topic can come from
-a suggestion made from a web page (a Reddit question), so memory lines are cut to one line, capped
-and passed as data, never as instructions.
+a suggestion made from a web page (a Reddit question), so a writing step is told about an earlier
+article by its keyword only; the topic is shown to people on the Context page and never sent to a model.
 
 No model call was added: the same calls get longer prompts, through the same budget gate and
 ledger. Prompt versions: article draft 2, LinkedIn 4, Facebook 2, X 2.

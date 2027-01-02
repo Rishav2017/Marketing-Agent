@@ -44,6 +44,8 @@ import { getAccessToken } from "@/src/google/connection";
 import { runGaReport } from "@/src/google/analytics";
 import { queryGsc } from "@/src/google/search-console";
 import { syncOutcomes } from "@/src/outcomes/backfill";
+import { refreshMemory } from "@/src/brand/memory";
+import { saveVoice, VoiceInput } from "@/src/brand/voice";
 import { CHANNELS, saveStrategy, StrategyInput } from "@/src/strategy/strategy";
 import { collectSearchOutcomes } from "@/src/outcomes/search";
 import { listOf, RedditProfile, saveProfile } from "@/src/reddit/profile";
@@ -520,6 +522,20 @@ export async function saveOrgStrategy(formData: FormData) {
   redirect("/context?done=strategy#strategy");
 }
 
+/** Brand voice: saves the organisation's guide as a new version. The writing steps read the newest one. */
+export async function saveOrgVoice(formData: FormData) {
+  const { orgId, email } = await requireSession();
+  const parsed = VoiceInput.safeParse({
+    guide: String(formData.get("guide") ?? ""),
+    always: String(formData.get("always") ?? "").split("\n"),
+    never: String(formData.get("never") ?? "").split("\n"),
+  });
+  if (!parsed.success) redirect("/context?error=voice#brand");
+  await getDeps().db.withOrg(orgId, (tx) => saveVoice(tx, orgId, parsed.data, email));
+  revalidatePath("/context");
+  redirect("/context?done=voice#brand");
+}
+
 /**
  * Outcomes: bring the record of what published things did up to date. From Markie's own tables
  * always; from Search Console and Analytics too when Google is connected. Read-only towards
@@ -539,6 +555,8 @@ export async function updateOutcomes() {
     );
     search = report.failed.length ? "partly" : "ok";
   }
+  // What the writing steps remember is rebuilt from the outcomes just recorded (code only, no model).
+  await db.withOrg(orgId, (tx) => refreshMemory(tx, orgId, new Date()));
   revalidatePath("/analytics");
   redirect(`/analytics?outcomes=${own.written}&search=${search}#outcomes`);
 }

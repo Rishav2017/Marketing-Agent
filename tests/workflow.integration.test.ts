@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { resumeHook, start } from "workflow/api";
 import { setDeps } from "@/src/deps";
 import { approvalToken } from "@/src/nodes/approval";
+import { saveVoice } from "@/src/brand/voice";
 import { seoArticle } from "@/src/capabilities/seo-article";
 import { seoArticleWorkflow } from "@/workflows/seo-article";
 import { createRun, createTestDeps, ORG } from "./helpers";
@@ -53,6 +54,25 @@ describe("seo article workflow", () => {
     expect(t.cms.posts.size).toBe(1);
     expect(await t.count("outbox")).toBe(1);
     expect(await t.count("publications")).toBe(1);
+  });
+
+  it("writes and checks with the organisation's own voice guide, and the draft records which version", async () => {
+    const t = await setup();
+    await t.db.withOrg(ORG, (tx) => saveVoice(tx, ORG, { guide: "Write like a patient engineer.", always: [], never: ["Exclamation marks"] }, "owner@acme.test"));
+    const run = await start(seoArticleWorkflow, [ORG, t.runId]);
+    await waitForHook(run, { token: approvalToken(t.runId) });
+    await expect.poll(t.status).toBe("awaiting_approval");
+
+    expect((await t.artifact<{ voiceVersion: number | null }>("draft")).voiceVersion).toBe(1);
+    const prompts = t.model.doGenerateCalls.map((c) => JSON.stringify(c.prompt));
+    for (const node of ["[node:draft]", "[node:checks]"]) {
+      const prompt = prompts.find((p) => p.includes(node))!;
+      expect(prompt).toContain("Write like a patient engineer.");
+      expect(prompt).toContain("Exclamation marks");
+    }
+    // The grounding gate ran on that draft before the checks, as always.
+    expect(await t.nodes()).toEqual(["research", "brief", "draft", "claim-check", "checks"]);
+    expect((await t.artifact<{ passed: boolean }>("claim_check")).passed).toBe(true);
   });
 
   it("a supporting article links to the article it supports: code adds the line, the claim check reads the model's blocks", async () => {

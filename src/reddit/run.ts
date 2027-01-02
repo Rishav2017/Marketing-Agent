@@ -6,6 +6,8 @@ import { isResearchUnavailable, RESEARCH_RESULTS, type ThreadResearch } from "..
 import type { ThreadSearch } from "../tools/thread-search";
 import { assessThread, SCORING_PROMPT_VERSION } from "./assess";
 import { parseThreadLink } from "./links";
+import { audienceOf } from "../brand/brand";
+import { loadStrategy } from "../strategy/strategy";
 import { loadProfile } from "./profile";
 import { scoreThread, ThreadAssessment } from "./scoring";
 import { readQuery, type Search } from "./searches";
@@ -160,10 +162,11 @@ export async function scoreNext(ctx: Ctx): Promise<"more" | "done" | "failed" | 
     if (!thread) return null;
     const profile = await loadProfile(tx);
     if (!profile) throw new Error("The Reddit profile was removed while the scan ran.");
-    return { thread, profile };
+    // Who the organisation sells to: the strategy says, or the profile's own line until it does.
+    return { thread, profile, audience: audienceOf(await loadStrategy(tx), profile.audience) };
   });
   if (!next) return "done";
-  const { thread, profile } = next;
+  const { thread, profile, audience } = next;
 
   try {
     const outcome = await runNode(
@@ -182,7 +185,7 @@ export async function scoreNext(ctx: Ctx): Promise<"more" | "done" | "failed" | 
           {
             name: profile.productName,
             description: profile.description,
-            target_audience: profile.audience,
+            target_audience: audience,
             competitors: profile.competitors,
           },
           { community: thread.subreddit, title: thread.title, snippet: thread.snippet },

@@ -10,7 +10,7 @@ export const TONE_LABELS: Record<Tone, string> = { thought_leader: "Thought lead
 export const MAX_POST_CHARS = 3000;
 
 // Raise this with every change to the instructions or to what is sent.
-export const LINKEDIN_PROMPT_VERSION = 3;
+export const LINKEDIN_PROMPT_VERSION = 4;
 
 export const LINKEDIN: Channel = {
   id: "linkedin",

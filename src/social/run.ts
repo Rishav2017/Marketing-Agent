@@ -1,5 +1,5 @@
 import type { LanguageModel } from "ai";
-import { BRAND_VOICE } from "../brand-voice";
+import { loadBrand } from "../brand/brand";
 import type { Limits, Prices } from "../budget";
 import type { Db, Tx } from "../db/client";
 import { loadProfile } from "../reddit/profile";
@@ -24,17 +24,22 @@ export const isPostStatus = (v: unknown): v is PostStatus => (POST_STATUSES as r
 export type Ctx = { db: Db; model: LanguageModel; limits: Limits; prices: Prices; orgId: string; batchId: string; channel: Channel };
 
 /** What the agent may write from: the product profile and the organisation's own published articles. Null without a profile. */
-export async function loadSource(tx: Tx): Promise<PostSource | null> {
+export async function loadSource(tx: Tx, channelId?: Channel["id"]): Promise<PostSource | null> {
   const profile = await loadProfile(tx);
   if (!profile) return null;
   const articles = await tx.query<{ topic: string; keyword: string }>(
     `select topic, keyword from runs where status = 'published' order by created_at desc limit $1`,
     [MAX_ARTICLES],
   );
+  // The brand comes from its stores: the voice guide, who the organisation sells to (the strategy,
+  // or the profile's line until a strategy says), its positioning, and what was tried on this channel.
+  const brand = await loadBrand(tx, { channel: channelId, profileAudience: profile.audience });
   return {
-    product: { name: profile.productName, description: profile.description, audience: profile.audience },
+    product: { name: profile.productName, description: profile.description, audience: brand.audience },
     articles,
-    voice: BRAND_VOICE,
+    voice: brand.voice,
+    ...(brand.positioning ? { positioning: brand.positioning } : {}),
+    ...(brand.past ? { past: brand.past } : {}),
   };
 }
 
@@ -67,7 +72,7 @@ export async function draftNext(ctx: Ctx, position: number): Promise<"ok" | "fai
       [batchId],
     );
     const done = await tx.query<{ position: number; angle: string }>(`select position, angle from ${channel.posts} where batch_id = $1`, [batchId]);
-    const source = await loadSource(tx);
+    const source = await loadSource(tx, channel.id);
     if (!source) throw new Error("The product profile was removed while the posts were being written.");
     return { batch, done, source };
   });
@@ -136,7 +141,7 @@ export async function rewritePost(ctx: Omit<Ctx, "batchId">, postId: string, ton
         where p.id = $1 and p.status = 'draft'`,
       [postId],
     );
-    return post ? { post, source: await loadSource(tx) } : null;
+    return post ? { post, source: await loadSource(tx, channel.id) } : null;
   });
   if (!found?.source) return "not-found";
   if (found.post.rewrites >= MAX_REWRITES) return "limit";

@@ -82,8 +82,10 @@ export async function loadStrategy(tx: Tx): Promise<Strategy | null> {
 export async function saveStrategy(tx: Tx, orgId: string, input: StrategyInput, savedBy: string): Promise<number> {
   const s = StrategyInput.parse(input);
   const [row] = await tx.query<{ version: number }>(
-    `insert into strategies (org_id, version, goal, target, split, audience_role, audience_company, audience_problem, positioning, saved_by)
-     values ($1, (select coalesce(max(version), 0) + 1 from strategies), $2, $3, $4::text::jsonb, $5, $6, $7, $8, $9)
+    // brand_voice_ref notes which voice guide was current when this strategy was saved.
+    `insert into strategies (org_id, version, goal, target, split, audience_role, audience_company, audience_problem, positioning, saved_by, brand_voice_ref)
+     values ($1, (select coalesce(max(version), 0) + 1 from strategies), $2, $3, $4::text::jsonb, $5, $6, $7, $8, $9,
+             (select 'v' || max(version) from brand_voices))
      returning version`,
     [orgId, s.goal, s.target, JSON.stringify(s.split), s.audienceRole, s.audienceCompany, s.audienceProblem, s.positioning, savedBy.slice(0, 320)],
   );

@@ -595,3 +595,43 @@ It is an input to the brain, above the capability registry. It starts nothing, n
 With no strategy saved, ordering is exactly what it was before. Suggestions made in the chat are a person's own request and are not suppressed or reordered.
 
 Not done yet: audience and positioning are stored and shown but no writing step reads them; they and the product profile are to be reconciled into one source when drafting uses them.
+
+## Brand memory
+
+What the organisation sounds like and what it tried before are kept in stores of their own. The
+writing steps read them; nothing is worked out again per run.
+
+- **Voice guide** (`brand_voices`, `src/brand/voice.ts`): free text plus two short lists, "always"
+  and "never", typed on the Context page. Every save is a new version and old versions cannot be
+  changed. Until one is saved, the built-in guide stands in. An article's draft records the version
+  it was written with (`voiceVersion`), and a strategy notes the version current when it was saved.
+- **Campaign memory** (`campaign_memory`, `src/brand/memory.ts`): one line per article or post that
+  went out, with a verdict worked out by code from outcomes. No model writes or judges it.
+  An article **worked** when a tracked keyword gained 3 places or more, or its clicks from search
+  in 28 days are above the organisation's median; it **flopped** when a keyword lost 3 places or
+  more, or it has no clicks 28 days after publication while click data is being collected; both is
+  **mixed**; neither is **too early to say**. Posts are listed without a verdict: nothing reads
+  their reach yet. The memory is rebuilt on every brain pass and on "Update outcomes".
+- **Who the organisation sells to** has one source: the strategy's audience fields
+  (`audienceOf` in `src/brand/brand.ts`). The audience line of the product profile is used only
+  until a strategy says who that is. Posts, ads and Reddit scoring all read it from there.
+
+What each writing step is given (`loadBrand`):
+
+| Step | Voice guide | Audience | Positioning | What worked / flopped |
+| --- | --- | --- | --- | --- |
+| Article draft | yes | yes | no | articles |
+| Article brand-voice check | yes | | | |
+| LinkedIn, Facebook, X posts | yes | yes | yes | that network's posts (empty until reach is collected) |
+| Ads copy | yes | yes | | |
+| Reddit thread scoring | | yes | | |
+
+The article writer is not given the positioning: its grounding rules forbid claims about the
+publisher's own product. The audience and the memory reach it as tagged data with an instruction
+never to state or cite them, and the claim check still reads only the draft's blocks and the
+research facts, so a line of memory cannot become a citable fact. An article's topic can come from
+a suggestion made from a web page (a Reddit question), so memory lines are cut to one line, capped
+and passed as data, never as instructions.
+
+No model call was added: the same calls get longer prompts, through the same budget gate and
+ledger. Prompt versions: article draft 2, LinkedIn 4, Facebook 2, X 2.

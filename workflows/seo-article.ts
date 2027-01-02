@@ -6,6 +6,7 @@ import { checksNode } from "@/src/nodes/checks";
 import { draftNode } from "@/src/nodes/draft";
 import { dispatchPublish, enqueuePublish } from "@/src/nodes/publish";
 import { researchNode } from "@/src/nodes/research";
+import { loadSupportLink, withSupportLink } from "@/src/nodes/support-link";
 import { trackRun } from "@/src/nodes/track";
 import { loadArtifact, runNode, type NodeOutcome } from "@/src/run-node";
 import { claimCheckNode } from "@/src/nodes/claim-check";
@@ -141,7 +142,10 @@ async function draftStep(orgId: string, runId: string, attempt: number): Promise
     { name: attempt > 1 ? "draft-revision" : "draft", runStatus: "drafting", artifactKind: "draft" },
     async () => {
       const { draft, usage } = await draftNode(input, brief, research, { model, revision });
-      return { artifact: draft, usage };
+      // A supporting article links to the article it supports. Code adds the line; the blocks the
+      // claim check reads are the model's, unchanged.
+      const link = await db.withOrg(orgId, (tx) => loadSupportLink(tx, runId));
+      return { artifact: withSupportLink(draft, link), usage };
     },
   );
 }

@@ -55,6 +55,43 @@ describe("seo article workflow", () => {
     expect(await t.count("publications")).toBe(1);
   });
 
+  it("a supporting article links to the article it supports: code adds the line, the claim check reads the model's blocks", async () => {
+    const t = await setup();
+    // The article being supported: published, at an address of this organisation.
+    const target = await t.db.withOrg(ORG, async (tx) => {
+      const [r] = await tx.query<{ id: string }>(`insert into runs (org_id, topic, keyword, status) values ($1, 'How to pick an AI app builder', 'ai app builder', 'published') returning id`, [ORG]);
+      const [o] = await tx.query<{ id: string }>(`insert into outbox (org_id, run_id, kind, idempotency_key, payload) values ($1, $2, 'cms.publish', 'k-target', '{}') returning id`, [ORG, r.id]);
+      await tx.query(`insert into publications (org_id, run_id, outbox_id, external_id, url) values ($1, $2, $3, 'ext', 'https://acme.com/blog/ai-app-builder')`, [ORG, r.id, o.id]);
+      return r.id;
+    });
+    await t.db.withOrg(ORG, (tx) =>
+      tx.query(`update runs set source = $2::text::jsonb where id = $1`, [t.runId, JSON.stringify({ kind: "supporting_article", runId: target, keyword: "ai app builder" })]),
+    );
+    const LINE = "Related reading: [How to pick an AI app builder](https://acme.com/blog/ai-app-builder)";
+
+    const run = await start(seoArticleWorkflow, [ORG, t.runId]);
+    await waitForHook(run, { token: approvalToken(t.runId) });
+    await expect.poll(t.status).toBe("awaiting_approval");
+
+    // What the reviewer is shown before approving ends with the link, once.
+    const draft = await t.artifact<{ bodyMarkdown: string; blocks: { text: string }[]; supports: { runId: string } }>("draft");
+    expect(draft.bodyMarkdown.endsWith(`\n\n${LINE}`)).toBe(true);
+    expect(draft.bodyMarkdown.match(/Related reading:/g)).toHaveLength(1);
+    expect(draft.supports.runId).toBe(target);
+    // The model's blocks carry no link: the grounding gate checked exactly what the model wrote, and passed.
+    expect(draft.blocks.some((b) => /Related reading|acme\.com/.test(b.text))).toBe(false);
+    expect((await t.artifact<{ passed: boolean }>("claim_check")).passed).toBe(true);
+    // Nothing is published until a person approves.
+    expect(t.cms.publishCalls).toBe(0);
+
+    await resumeHook(approvalToken(t.runId), { approved: true, decidedBy: "editor@example.com", comment: "ok" });
+    expect((await run.returnValue).outcome).toBe("published");
+    expect(t.cms.publishCalls).toBe(1);
+    // What was sent to the CMS is the body the reviewer approved, link included.
+    const sent = await t.db.withOrg(ORG, (tx) => tx.query<{ payload: { bodyMarkdown: string }; status: string }>(`select payload, status from outbox where run_id = $1`, [t.runId]));
+    expect(sent.map((o) => [o.status, o.payload.bodyMarkdown === draft.bodyMarkdown])).toEqual([["sent", true]]);
+  });
+
   it("does not publish when rejected", async () => {
     const t = await setup();
     const run = await start(seoArticleWorkflow, [ORG, t.runId]);

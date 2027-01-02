@@ -567,4 +567,11 @@ Rules still decide; outcomes are inputs. `runBrain` works out `OutcomeSignals` o
 - **Slips:** an article that lost 3 or more places is listed on Analytics → Outcomes. Nothing is proposed, because no agent refreshes an existing article yet.
 - **Freshness:** each pass runs `syncOutcomesIfStale`, which re-reads Markie's own tables only when a position check, publication or post is newer than the last recording.
 
-Not built: the supporting article's draft does not yet link to the climbing article. The relationship is recorded on the run only.
+### The supporting article's link
+
+A run whose `source` is `supporting_article` gets one line at the end of its body: `Related reading: [title](address)`, pointing at the published article it supports (`src/nodes/support-link.ts`).
+
+- **Written by code, not the model.** The address comes from the organisation's own `publications`, the title from its own run. The draft prompt and the draft's blocks are unchanged, so the claim check reads exactly what the model wrote.
+- **Applied in the draft step, every attempt**, always from the blocks, so a revision or a retried step never adds a second line.
+- **Seen before approval.** The line is in the stored body the reviewer reads, and that same body is what is sent to the CMS.
+- **No link** when the target is not published, is another organisation's, or its address is not http(s). The article is then written without it.

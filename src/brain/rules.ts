@@ -1,6 +1,7 @@
 import { canRetry } from "../handoffs/audit-to-article";
 import { readQuery } from "../reddit/searches";
 import type { BoardResult } from "./board";
+import type { Strategy } from "../strategy/strategy";
 import { citeTrend, CLICK_WINDOW_DAYS, MOVED_PLACES, NO_OUTCOMES, sharedTokens, type OutcomeSignals } from "./outcomes";
 
 /**
@@ -30,7 +31,13 @@ export type Draft = {
  * A rule may use it to decide and must cite its figures in the proposal's reason. The proposal's
  * `evidence` stays board results (the article), because depth, and so the limit on chains, comes from them.
  */
-export type RuleContext = { now: Date; freshScans: boolean; outcomes?: OutcomeSignals };
+export type RuleContext = {
+  now: Date;
+  freshScans: boolean;
+  outcomes?: OutcomeSignals;
+  /** The organisation's current strategy; null when it has none. Left out, runBrain loads it. It orders and suppresses; rules do not read it. */
+  strategy?: Strategy | null;
+};
 
 export type Rule = {
   id: string;

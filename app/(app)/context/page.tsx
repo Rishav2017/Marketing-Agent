@@ -6,12 +6,14 @@ import { getConnection } from "@/src/google/connection";
 import { googleSettings } from "@/src/google/settings";
 import { loadProfile } from "@/src/reddit/profile";
 import { isAdminEmail } from "@/src/research/admin";
+import { StrategyCard } from "./strategy-card";
 
 export const metadata = { title: "Context" };
 export const dynamic = "force-dynamic";
 
-export default async function ContextPage() {
+export default async function ContextPage({ searchParams }: { searchParams: Promise<{ error?: string; done?: string }> }) {
   const { orgId, email } = await requireSession();
+  const { error, done } = await searchParams;
   const deps = getDeps();
   const { profile, sites } = await deps.db.withOrg(orgId, async (tx) => ({
     profile: await loadProfile(tx),
@@ -90,6 +92,7 @@ export default async function ContextPage() {
           </section>
         )}
       </div>
+      <StrategyCard orgId={orgId} error={error} done={done} />
     </>
   );
 }

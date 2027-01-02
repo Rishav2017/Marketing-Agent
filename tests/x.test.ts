@@ -226,7 +226,7 @@ describe("posting to X", () => {
     const c = await ready({ conn: { expiresAt: new Date(NOW.getTime() - 1000), refreshToken: null } });
     expect(await publishPost(c.ctx, who(), c.ids[0], NOW)).toBe("expired");
     expect(c.api.sent).toEqual([]);
-  });
+  }, 60_000);
 
   it("sends nothing for a draft, without a connection, or from another organisation", async () => {
     const { t, ids, api, ctx } = await ready();

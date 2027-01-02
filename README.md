@@ -575,3 +575,21 @@ A run whose `source` is `supporting_article` gets one line at the end of its bod
 - **Applied in the draft step, every attempt**, always from the blocks, so a revision or a retried step never adds a second line.
 - **Seen before approval.** The line is in the stored body the reviewer reads, and that same body is what is sent to the CMS.
 - **No link** when the target is not published, is another organisation's, or its address is not http(s). The article is then written without it.
+
+## Strategy
+
+One versioned record per organisation (`strategies`, `src/strategy/strategy.ts`): a goal from a fixed list, a target line in the organisation's words, a share per channel adding up to 100, audience, positioning, and a brand voice reference (empty until brand voice is a record). Every save adds a version; versions are never changed or removed. Edited on the Context page.
+
+It is an input to the brain, above the capability registry. It starts nothing, no agent reads another through it, and it caps no spending. How it orders suggestions is in `src/brain/strategy.ts`, as three separate things:
+
+1. **Suppression:** a channel with a share of 0 proposes nothing, and its open suggestions are withdrawn. They return when the share does. A decided suggestion is never touched.
+2. **Tier:** a rule listed for the goal in `GOAL_RULES` is tier 1 and is listed before every tier-0 suggestion. Goal is not a number added to priority.
+3. **Priority inside a tier:** the outcome boost (0, 10 or 20) plus a strategy boost from the channel's share: 40% or more gives 8, 20% or more gives 4, less gives 0. The strategy boost is always below the smallest outcome boost, so a plan number never outranks evidence. The largest possible sum is 28; the column allows 100 and the code clamps.
+
+`priority_reason` names each contribution, and `strategy_version` records which version ordered the suggestion.
+
+**Channel of a rule:** the channel of the capability it proposes (`CHANNEL_OF_CAPABILITY`), not of its trigger. "A published article suggests a Reddit scan" is Reddit work and obeys Reddit's share.
+
+With no strategy saved, ordering is exactly what it was before. Suggestions made in the chat are a person's own request and are not suppressed or reordered.
+
+Not done yet: audience and positioning are stored and shown but no writing step reads them; they and the product profile are to be reconciled into one source when drafting uses them.

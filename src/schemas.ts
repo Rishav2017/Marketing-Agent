@@ -158,6 +158,8 @@ export const Draft = z.object({
   metaDescription: short,
   bodyMarkdown: z.string().min(1).max(60_000),
   blocks: z.array(Block).max(150).optional(),
+  /** A supporting article only: the published article its last line links to. Set by code (src/nodes/support-link.ts). */
+  supports: z.object({ runId: z.guid(), url: z.string().max(2100), title: z.string().max(150) }).optional(),
 });
 export type Draft = z.infer<typeof Draft>;
 
